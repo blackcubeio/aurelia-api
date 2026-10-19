@@ -18,11 +18,9 @@ export class HttpService implements ITransport {
         private readonly config: IBleetConfiguration = resolve(IBleetConfiguration),
     ) {
         this.logger.trace('constructor');
+        // the headers come from the codecs (RequestCodec is a global codec); credentials is a fetch option
         this.httpClient.configure((config: HttpClientConfiguration) => {
             config.withDefaults({
-                headers: {
-                    'X-Requested-With': 'XMLHttpRequest',
-                },
                 credentials: 'include'
             });
             return config;

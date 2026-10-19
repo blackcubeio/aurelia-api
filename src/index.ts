@@ -48,6 +48,7 @@ function createApiConfiguration(optionsCallback?: (options: ConfigInterface) => 
 
             configClass.registerTransportInterface(Transport.Http, IHttpService);
             configClass.registerTransportInterface(Transport.Socketio, ISocketioService);
+            configClass.registerGlobalCodec(RequestCodec.codec);
 
             return container;
         },

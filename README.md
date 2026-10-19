@@ -226,7 +226,7 @@ interface IHttpRequest<T = any> {
 
 | Codec | Effect |
 |---|---|
-| `RequestCodec.codec` | adds `X-Requested-With: XMLHttpRequest` |
+| `RequestCodec.codec` | adds `X-Requested-With: XMLHttpRequest`; registered as a global codec by `ApiConfiguration`, there is no need to add it |
 | `AjaxifyCodec.codec` | adds `X-Requested-For: Ajaxify` |
 | `CsrfCodec.codec` | adds `X-CSRF-Token` from `<meta name="csrf">` |
 | `CsrfCodec.fromConfig(csrfConfig)` | same, with the meta and header names of the configuration |
@@ -245,7 +245,7 @@ resolve(IBleetConfiguration).registerGlobalCodec({
 
 | Service | Transport | Notes |
 |---|---|---|
-| `IHttpService` | `Transport.Http` | Fetch, `credentials: include`, `X-Requested-With: XMLHttpRequest`; registered by `ApiConfiguration` |
+| `IHttpService` | `Transport.Http` | Fetch, `credentials: include` (the headers come from the codecs); registered by `ApiConfiguration` |
 | `ISocketioService` | `Transport.Socketio` | one socket per namespace, managed by `ISocketioManagerService`; registered by `ApiConfiguration` |
 
 ```typescript
