@@ -33,7 +33,7 @@ Aurelia.register(
         // one transport with its base URL
         config.transports = { type: Transport.Http, baseUrl: '/api' };
 
-        // several transports: tried in order, the next one replays the request when one fails
+        // several transports: the first available one answers; see fallback for the replay on the next one
         config.transports = [
             {
                 type: Transport.Socketio,
@@ -50,6 +50,13 @@ Aurelia.register(
 
         // CSRF header, read from <meta name="csrf" content="..."> (these are the defaults)
         config.csrf = { enabled: true, metaName: 'csrf', headerName: 'X-CSRF-Token' };
+
+        // fallback: null (default) = the first available transport answers, its failure rejects the request;
+        // 5000 = a transport that fails or does not answer within 5 s hands the request over to the next one
+        config.fallback = null;
+
+        // codecs applied to every request and response (same as registerGlobalCodec)
+        config.codecs = [authCodec];
     })
 );
 ```
@@ -59,10 +66,15 @@ and takes the same `customize()` callback.
 
 ### requestTimeout (Socket.io only)
 
-A request sent on the socket waits `requestTimeout` ms for the server ack, then it is rejected and the
-`IApiService` replays it on the next transport. A request that lasts longer than this delay therefore reaches
-the server TWICE: set `requestTimeout` above the longest request going through the socket.
-Default: `DEFAULT_SOCKETIO_REQUEST_TIMEOUT` (5 000 ms).
+A request sent on the socket waits `requestTimeout` ms for the server ack, then it is rejected. Default:
+`DEFAULT_SOCKETIO_REQUEST_TIMEOUT` (5 000 ms).
+
+### fallback
+
+Without fallback (`null`, the default), a request is sent on the first available transport only. With a delay, a
+transport that fails or does not answer within it hands the request over to the next one, which REPLAYS it: a
+request still running on the first transport may then reach the server twice. A request overrides the
+configuration with `withFallback(delay)` or `withFallback(false)`.
 
 ### IBleetConfiguration
 
@@ -129,11 +141,13 @@ The `:name` placeholders of the path are filled from `params`, or else from the 
 found in neither throws `Missing path param ':name'` before anything is sent.
 
 Request pipeline, in this order: the CSRF codec (when `csrf.enabled`), the global codecs, the input codecs, the
-cache lookup, the first available transport (an unavailable one is skipped, a failing one hands over to the next;
-only the bound one with `withTransport()`), the global codecs (decode), the output codecs, the cache store.
+cache lookup, the first available transport (an unavailable one is skipped; with a fallback delay, a failing or late
+one hands over to the next; only the bound one with `withTransport()`), the global codecs (decode), the output codecs,
+the rejection of an error status, the cache store (successes only).
 
-In HTTP, a placeholder filled from the body removes that field from the body; a body field named like a param
-given in `params` stays in the body.
+Body and path params, the same on both transports: a placeholder filled from the body removes that field from the
+body (HTTP); the params the URL does not use join the body; a body field named like a param stays as it is (the
+field of the body wins). In HTTP, a request without body (GET) sends these data in the query string.
 
 ### ApiRequestBuilder
 
@@ -159,6 +173,7 @@ api.url('/users/:id', { id: 42 })
 
     // options
     .withTransport(Transport.Http)   // this transport only, no fallback (HttpOnly cookie refresh, file bytes)
+    .withFallback(5000)              // replay on the next transport after 5 s; withFallback(false): no fallback
     .withPagination({ pageSize: 20, page: 1 })
     .withCache({ ttl: 300, storage: 'session' })   // storage: 'memory' | 'session'
 
@@ -171,9 +186,9 @@ api.url('/users/:id', { id: 42 })
     .request<T>(verb)
 ```
 
-Every execution method returns `Promise<IHttpResponse<T>>`; the promise is not rejected on an error status, read
-`statusCode`. An error answered in JSON is read as JSON even when `toBlob()` / `toText()` was asked, so its message
-is kept:
+Every execution method returns `Promise<IHttpResponse<T>>`. A status of 400 or more REJECTS the promise with the same
+`IHttpResponse` (status, headers, decoded body), so the message of the server is read the same way as on success.
+An error answered in JSON is read as JSON even when `toBlob()` / `toText()` was asked:
 
 ```typescript
 interface IHttpResponse<T = any> {

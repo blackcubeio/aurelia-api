@@ -52,6 +52,7 @@ export interface IBuiltRequest {
     pathParams?: Record<string, any>;
     responseType: 'json' | 'text' | 'blob' | 'arraybuffer' | 'auto';
     transport: Transport | null;
+    fallback: number | false | undefined;
     inputCodecs: ICodec[];
     outputCodecs: ICodec[];
     pagination: IPaginationConfig | null;

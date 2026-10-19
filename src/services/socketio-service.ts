@@ -40,16 +40,29 @@ export class SocketioService implements ITransport {
     // Le WS matche le canal sur le TEMPLATE (`method:/url`, exact). On retire donc la query string de l'URL (sinon le
     // canal `get:/exchanges?tradable=1` ne matche jamais `get:/exchanges`) et on passe ses params dans le `data`
     // (body) — le serveur les y lit (ex. `body.tradable`). Les pathParams (`:id`) restent aussi dans le data.
+    // The path params and the query string join the body; a field of the body wins over a param of the same name
+    // (as in HTTP). A FormData is flattened first (socket.io cannot carry it; files are left out).
     public prepareRequest(ctx: IHttpRequest): IHttpRequest {
         const [path, qs] = ctx.url.split('?');
         const query = qs
             ? Object.fromEntries(new URLSearchParams(qs))
             : {};
+        const body = ctx.data instanceof FormData ? this.flatten(ctx.data) : (ctx.data ?? {});
         return {
             ...ctx,
             url: path,
-            data: {...ctx.data, ...ctx.pathParams, ...query}
+            data: {...ctx.pathParams, ...query, ...body}
         };
+    }
+
+    private flatten(formData: FormData): Record<string, any> {
+        const obj: Record<string, any> = {};
+        formData.forEach((value, key) => {
+            if ((value instanceof File) === false) {
+                obj[key] = value;
+            }
+        });
+        return obj;
     }
 
     // Les options sont celles de socket.io-client (`auth` en fonction pour un jeton frais à chaque handshake) ;

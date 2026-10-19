@@ -31,43 +31,51 @@ export class HttpService implements ITransport {
         return true;
     }
 
+    /**
+     * Fills the :name placeholders of the URL, from the path params first, else from the body (the field then leaves
+     * the body). As on the socket, the path params the URL does not use join the body, without replacing a field of
+     * the body: the field of the body wins.
+     */
     public prepareRequest(ctx: IHttpRequest): IHttpRequest {
         const baseUrl = this.config.getBaseUrl(Transport.Http);
         let url = baseUrl + ctx.url;
         const pathParams = ctx.pathParams ?? {};
+        const paramPattern = /:[a-zA-Z_][a-zA-Z0-9_-]*/g;
+        const matches = ctx.url.match(paramPattern) ?? [];
+        const usedParams: string[] = [];
+        let data: any;
 
         if (ctx.data instanceof FormData) {
-            const paramPattern = /:[a-zA-Z_][a-zA-Z0-9_-]*/g;
-            const matches = ctx.url.match(paramPattern) ?? [];
-
             for (const match of matches) {
                 const paramName = match.slice(1);
                 if (paramName in pathParams) {
                     url = url.replace(match, encodeURIComponent(String(pathParams[paramName])));
+                    usedParams.push(paramName);
                 }
             }
-
-            return {
-                url,
-                method: ctx.method,
-                headers: ctx.headers,
-                data: ctx.data
-            };
-        }
-
-        const remainingData = {...ctx.data};
-
-        const paramPattern = /:[a-zA-Z_][a-zA-Z0-9_-]*/g;
-        const matches = ctx.url.match(paramPattern) ?? [];
-
-        // a value taken from the body leaves the body; a body field named like a path param given apart stays
-        for (const match of matches) {
-            const paramName = match.slice(1);
-            const fromPathParams = paramName in pathParams;
-            const value = fromPathParams ? pathParams[paramName] : remainingData[paramName];
-            url = url.replace(match, encodeURIComponent(String(value)));
-            if (fromPathParams === false) {
-                delete remainingData[paramName];
+            data = ctx.data;
+            for (const [name, value] of Object.entries(pathParams)) {
+                if (usedParams.includes(name) === false && data.has(name) === false) {
+                    data.append(name, String(value));
+                }
+            }
+        } else {
+            data = {...ctx.data};
+            for (const match of matches) {
+                const paramName = match.slice(1);
+                const fromPathParams = paramName in pathParams;
+                const value = fromPathParams ? pathParams[paramName] : data[paramName];
+                url = url.replace(match, encodeURIComponent(String(value)));
+                if (fromPathParams === true) {
+                    usedParams.push(paramName);
+                } else {
+                    delete data[paramName];
+                }
+            }
+            for (const [name, value] of Object.entries(pathParams)) {
+                if (usedParams.includes(name) === false && (name in data) === false) {
+                    data[name] = value;
+                }
             }
         }
 
@@ -75,7 +83,7 @@ export class HttpService implements ITransport {
             url,
             method: ctx.method,
             headers: ctx.headers,
-            data: remainingData
+            data
         };
     }
 
@@ -87,6 +95,21 @@ export class HttpService implements ITransport {
 
         const hasBody = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(ctx.method.toUpperCase());
         const headers = { ...ctx.headers };
+        let url = ctx.url;
+
+        // without a body (GET…), the data goes in the query string: the server reads it there as it reads the body
+        if (hasBody === false && ctx.data && (ctx.data instanceof FormData) === false) {
+            const params = new URLSearchParams();
+            for (const [key, value] of Object.entries(ctx.data)) {
+                if (value !== undefined && value !== null) {
+                    params.append(key, String(value));
+                }
+            }
+            const qs = params.toString();
+            if (qs !== '') {
+                url = url.includes('?') ? `${url}&${qs}` : `${url}?${qs}`;
+            }
+        }
 
         const init: RequestInit = {
             method: ctx.method.toUpperCase(),
@@ -103,7 +126,7 @@ export class HttpService implements ITransport {
 
         init.headers = headers;
 
-        return this.httpClient.fetch(ctx.url, init)
+        return this.httpClient.fetch(url, init)
             .then((response) => this.parseResponse<T>(response, responseType));
     }
 

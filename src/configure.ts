@@ -13,6 +13,13 @@ export interface ConfigInterface {
     transports?: TransportConfig;
     baseUrl?: string;
     csrf?: CsrfConfig;
+    /**
+     * Delay (ms) given to a transport before the request is replayed on the next one; null (default): no fallback,
+     * the first available transport answers. A request can override it with withFallback().
+     */
+    fallback?: number | null;
+    /** Codecs applied to every request and response, as registerGlobalCodec() */
+    codecs?: ICodec[];
 }
 
 /** Le délai d'attente d'une réponse sur le socket, en ms, quand la configuration n'en donne pas. */
@@ -58,8 +65,21 @@ export class Configure {
         this._globalCodecs.push(codec);
     }
 
+    /**
+     * The codecs of the configuration (codecs), then the registered ones
+     */
     getGlobalCodecs(): ICodec[] {
-        return [...this._globalCodecs];
+        return [
+            ...(this._config.codecs ?? []),
+            ...this._globalCodecs,
+        ];
+    }
+
+    /**
+     * Delay (ms) before the fallback to the next transport, null when there is no fallback (default)
+     */
+    getFallback(): number | null {
+        return this._config.fallback ?? null;
     }
 
     getCsrfConfig(): CsrfConfig {
