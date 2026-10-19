@@ -12,6 +12,10 @@ export const IHttpService = DI.createInterface<IHttpService>(
 
 export class HttpService implements ITransport {
     public readonly type = Transport.Http;
+
+    /**
+     * The headers come from the codecs (RequestCodec is a global codec); credentials is a fetch option.
+     */
     public constructor(
         private readonly logger: ILogger = resolve(ILogger).scopeTo('HttpService'),
         private readonly httpClient: IHttpClient = resolve(IHttpClient),
@@ -20,9 +24,6 @@ export class HttpService implements ITransport {
         this.logger.trace('constructor');
         this.httpClient.configure((config: HttpClientConfiguration) => {
             config.withDefaults({
-                headers: {
-                    'X-Requested-With': 'XMLHttpRequest',
-                },
                 credentials: 'include'
             });
             return config;
@@ -33,50 +34,67 @@ export class HttpService implements ITransport {
         return true;
     }
 
+    /**
+     * Fills the :name placeholders of the URL, from the path params first, else from the body (the field then leaves
+     * the body). As on the socket, the path params the URL does not use join the body, without replacing a field of
+     * the body: the field of the body wins.
+     */
     public prepareRequest(ctx: IHttpRequest): IHttpRequest {
         const baseUrl = this.config.getBaseUrl(Transport.Http);
         let url = baseUrl + ctx.url;
         const pathParams = ctx.pathParams ?? {};
+        const paramPattern = /:[a-zA-Z_][a-zA-Z0-9_-]*/g;
+        const matches = ctx.url.match(paramPattern) ?? [];
+        const usedParams: string[] = [];
+        let data: FormData | Record<string, unknown>;
 
         if (ctx.data instanceof FormData) {
-            const paramPattern = /:[a-zA-Z_][a-zA-Z0-9_-]*/g;
-            const matches = ctx.url.match(paramPattern) ?? [];
-
+            const formData: FormData = ctx.data;
             for (const match of matches) {
                 const paramName = match.slice(1);
                 if (paramName in pathParams) {
                     url = url.replace(match, encodeURIComponent(String(pathParams[paramName])));
+                    usedParams.push(paramName);
                 }
             }
-
-            return {
-                url,
-                method: ctx.method,
-                headers: ctx.headers,
-                data: ctx.data
-            };
-        }
-
-        const remainingData = {...ctx.data};
-
-        const paramPattern = /:[a-zA-Z_][a-zA-Z0-9_-]*/g;
-        const matches = ctx.url.match(paramPattern) ?? [];
-
-        for (const match of matches) {
-            const paramName = match.slice(1);
-            const value = paramName in pathParams ? pathParams[paramName] : remainingData[paramName];
-            url = url.replace(match, encodeURIComponent(String(value)));
-            delete remainingData[paramName];
+            for (const [name, value] of Object.entries(pathParams)) {
+                if (usedParams.includes(name) === false && formData.has(name) === false) {
+                    formData.append(name, String(value));
+                }
+            }
+            data = formData;
+        } else {
+            const fields: Record<string, unknown> = {...ctx.data};
+            for (const match of matches) {
+                const paramName = match.slice(1);
+                const fromPathParams = paramName in pathParams;
+                const value = fromPathParams ? pathParams[paramName] : fields[paramName];
+                url = url.replace(match, encodeURIComponent(String(value)));
+                if (fromPathParams === true) {
+                    usedParams.push(paramName);
+                } else {
+                    delete fields[paramName];
+                }
+            }
+            for (const [name, value] of Object.entries(pathParams)) {
+                if (usedParams.includes(name) === false && (name in fields) === false) {
+                    fields[name] = value;
+                }
+            }
+            data = fields;
         }
 
         return {
             url,
             method: ctx.method,
             headers: ctx.headers,
-            data: remainingData
+            data
         };
     }
 
+    /**
+     * Without a body (GET…), the data goes in the query string: the server reads it there as it reads the body.
+     */
     public execute<T>(
         ctx: IHttpRequest,
         responseType: 'json' | 'text' | 'blob' | 'arraybuffer' | 'auto' = 'json'
@@ -85,6 +103,20 @@ export class HttpService implements ITransport {
 
         const hasBody = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(ctx.method.toUpperCase());
         const headers = { ...ctx.headers };
+        let url = ctx.url;
+
+        if (hasBody === false && ctx.data && (ctx.data instanceof FormData) === false) {
+            const params = new URLSearchParams();
+            for (const [key, value] of Object.entries(ctx.data)) {
+                if (value !== undefined && value !== null) {
+                    params.append(key, String(value));
+                }
+            }
+            const qs = params.toString();
+            if (qs !== '') {
+                url = url.includes('?') ? `${url}&${qs}` : `${url}?${qs}`;
+            }
+        }
 
         const init: RequestInit = {
             method: ctx.method.toUpperCase(),
@@ -101,19 +133,27 @@ export class HttpService implements ITransport {
 
         init.headers = headers;
 
-        return this.httpClient.fetch(ctx.url, init)
+        return this.httpClient.fetch(url, init)
             .then((response) => this.parseResponse<T>(response, responseType));
     }
 
+    /**
+     * An error answered in JSON is read as JSON whatever the expected type (blob, text): its message is kept.
+     */
     private parseResponse<T>(response: Response, responseType: string): Promise<IHttpResponse<T>> {
         const headers: Record<string, string> = {};
         response.headers.forEach((value, key) => {
             headers[key] = value;
         });
 
-        const effectiveType = responseType === 'auto'
-            ? this.detectResponseType(response.headers.get('Content-Type'))
-            : responseType;
+        const isJsonError = response.ok === false
+            && (response.headers.get('Content-Type') ?? '').toLowerCase().includes('application/json');
+        let effectiveType: string = responseType;
+        if (isJsonError === true) {
+            effectiveType = 'json';
+        } else if (responseType === 'auto') {
+            effectiveType = this.detectResponseType(response.headers.get('Content-Type'));
+        }
 
         return this.parseBody<T>(response, effectiveType)
             .then((body) => ({

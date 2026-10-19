@@ -1,7 +1,7 @@
 import { IContainer } from 'aurelia';
 import { type ConfigInterface, type CsrfConfig, DEFAULT_SOCKETIO_REQUEST_TIMEOUT, IBleetConfiguration } from './configure';
 import { Transport, type TransportConfig } from './enums/api';
-import type { ITransport } from './interfaces/api';
+import type { ICodec, IHttpRequest, IHttpResponse, IPagination, ITransport } from './interfaces/api';
 import { IHttpService } from './services/http-service';
 import { IApiService } from './services/api-service';
 import { ISocketioService } from './services/socketio-service';
@@ -27,6 +27,10 @@ export {
 export type {
     TransportConfig,
     ITransport,
+    ICodec,
+    IHttpRequest,
+    IHttpResponse,
+    IPagination,
     CsrfConfig,
     ConfigInterface
 };
@@ -43,6 +47,8 @@ function createApiConfiguration(optionsCallback?: (options: ConfigInterface) => 
             }
 
             configClass.registerTransportInterface(Transport.Http, IHttpService);
+            configClass.registerTransportInterface(Transport.Socketio, ISocketioService);
+            configClass.registerGlobalCodec(RequestCodec.codec);
 
             return container;
         },

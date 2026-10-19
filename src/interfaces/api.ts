@@ -48,9 +48,11 @@ export interface IBuiltRequest {
     url: string;
     method: string;
     headers: Record<string, string>;
-    data?: any;
+    data?: unknown;
     pathParams?: Record<string, any>;
     responseType: 'json' | 'text' | 'blob' | 'arraybuffer' | 'auto';
+    transport: Transport | null;
+    fallback: number | false | undefined;
     inputCodecs: ICodec[];
     outputCodecs: ICodec[];
     pagination: IPaginationConfig | null;
@@ -58,7 +60,7 @@ export interface IBuiltRequest {
 }
 
 export interface ICacheEntry {
-    data: any;
+    data: IHttpResponse;
     expires: number | null;
     created: number;
 }

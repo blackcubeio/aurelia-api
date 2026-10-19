@@ -1,4 +1,4 @@
-import {DI, ILogger, resolve} from 'aurelia';
+import {DI, ILogger, IPlatform, resolve} from 'aurelia';
 import {
     IBuiltRequest,
     ICacheConfig,
@@ -11,6 +11,7 @@ import {
 } from '../interfaces/api';
 import {IBleetConfiguration} from '../configure';
 import {CsrfCodec} from '../codecs/csrf-codec';
+import {Transport} from '../enums/api';
 
 export interface IApiService extends ApiService {}
 export const IApiService = /*@__PURE__*/DI.createInterface<IApiService>(
@@ -25,6 +26,7 @@ export class ApiService {
     public constructor(
         private readonly logger: ILogger = resolve(ILogger).scopeTo('ApiService'),
         private readonly config: IBleetConfiguration = resolve(IBleetConfiguration),
+        private readonly p: IPlatform = resolve(IPlatform),
     ) {
         this.logger.trace('constructor');
     }
@@ -42,6 +44,10 @@ export class ApiService {
         return this.url(url).toText().get<string>();
     }
 
+    /**
+     * An error status rejects with the whole response (status, headers, decoded body), as a success resolves; only
+     * the successes go in the cache.
+     */
     public execute<T>(request: IBuiltRequest): Promise<IHttpResponse<T>> {
         this.logger.trace('execute', request.method, request.url);
 
@@ -56,11 +62,17 @@ export class ApiService {
         };
 
         const csrfConfig = this.config.getCsrfConfig();
+        const globalCodecs = this.config.getGlobalCodecs();
         const allInputCodecs: ICodec[] = [];
         if (csrfConfig.enabled) {
             allInputCodecs.push(CsrfCodec.fromConfig(csrfConfig));
         }
+        allInputCodecs.push(...globalCodecs);
         allInputCodecs.push(...request.inputCodecs);
+        const allOutputCodecs: ICodec[] = [
+            ...globalCodecs,
+            ...request.outputCodecs,
+        ];
 
         const ctxPromise = allInputCodecs.reduce(
             (promise, codec) => codec.encode ? promise.then((ctx) => codec.encode!(ctx)) : promise,
@@ -76,64 +88,85 @@ export class ApiService {
                 }
             }
 
-            return this.executeWithFallback<T>(ctx, request.responseType)
+            const fallback = request.fallback === undefined ? this.config.getFallback() : (request.fallback === false ? null : request.fallback);
+            return this.executeWithFallback<T>(ctx, request.responseType, request.transport, fallback)
                 .then((response) => {
-                    return request.outputCodecs.reduce(
+                    return allOutputCodecs.reduce(
                         (promise, codec) => codec.decode ? promise.then((r) => codec.decode!(r)) : promise,
                         Promise.resolve(response)
                     );
                 })
                 .then((response) => {
-                    if (request.cache) {
+                    let result: Promise<IHttpResponse<T>> = Promise.resolve(response);
+                    if (response.statusCode >= 400) {
+                        result = Promise.reject(response);
+                    } else if (request.cache) {
                         this.storeInCache(request, ctx, response);
                     }
-                    return response;
+                    return result;
                 });
         });
     }
 
+    /**
+     * The first available transport answers (a request bound with withTransport only uses that one). With a
+     * fallback delay, a transport that fails or does not answer within it hands the request over to the next one,
+     * which replays it; without fallback (null), its failure rejects the request.
+     */
     private executeWithFallback<T>(
         ctx: IHttpRequest,
-        responseType: 'json' | 'text' | 'blob' | 'arraybuffer' | 'auto'
+        responseType: 'json' | 'text' | 'blob' | 'arraybuffer' | 'auto',
+        only: Transport | null,
+        fallback: number | null
     ): Promise<IHttpResponse<T>> {
-        const transports = this.config.getAvailableTransports();
-
-        if (transports.length === 0) {
-            return Promise.reject(new Error('No transport available'));
-        }
+        const transports = this.config.getAvailableTransports().filter((candidate) => {
+            return (only === null || candidate.type === only) && candidate.isAvailable() === true;
+        });
 
         const tryTransport = (index: number, lastError: Error | null): Promise<IHttpResponse<T>> => {
+            let attempt: Promise<IHttpResponse<T>>;
             if (index >= transports.length) {
-                return Promise.reject(lastError ?? new Error('All transports failed'));
+                attempt = Promise.reject(lastError ?? new Error('No transport available'));
+            } else {
+                const transport: ITransport = transports[index];
+                this.logger.trace('execute:trying', transport.type);
+                attempt = transport.execute<T>(transport.prepareRequest(ctx), responseType);
+                if (fallback !== null && index < transports.length - 1) {
+                    attempt = this.withinDelay(attempt, fallback)
+                        .catch((error: Error) => {
+                            this.logger.warn('execute:fallback', transport.type, error);
+                            return tryTransport(index + 1, error);
+                        });
+                }
             }
-
-            const transport: ITransport = transports[index];
-
-            if (!transport.isAvailable()) {
-                this.logger.trace('execute:transport-unavailable', transport.type);
-                return tryTransport(index + 1, lastError);
-            }
-
-            this.logger.trace('execute:trying', transport.type);
-
-            const preparedCtx = transport.prepareRequest(ctx);
-
-            return transport.execute<T>(preparedCtx, responseType)
-                .catch((error: Error) => {
-                    this.logger.warn('execute:transport-failed', transport.type, error);
-                    return tryTransport(index + 1, error);
-                });
+            return attempt;
         };
 
         return tryTransport(0, null);
     }
 
-    private validateParams(url: string, pathParams?: Record<string, any>, data?: Record<string, any>): void {
+    /**
+     * The attempt, rejected when it has not settled within delay ms
+     */
+    private withinDelay<T>(attempt: Promise<T>, delay: number): Promise<T> {
+        return new Promise<T>((resolve, reject) => {
+            const timer = this.p.setTimeout(() => {
+                reject(new Error(`No answer within ${delay} ms`));
+            }, delay);
+            attempt
+                .then(resolve, reject)
+                .finally(() => {
+                    this.p.clearTimeout(timer);
+                });
+        });
+    }
+
+    private validateParams(url: string, pathParams?: Record<string, any>, data?: unknown): void {
         const matches = url.match(ApiService.PARAM_PATTERN) ?? [];
         for (const match of matches) {
             const paramName = match.slice(1);
             const inPathParams = pathParams !== undefined && paramName in pathParams;
-            const inData = data !== undefined && paramName in data;
+            const inData = typeof data === 'object' && data !== null && paramName in data;
             if (!inPathParams && !inData) {
                 throw new Error(`Missing path param '${match}'`);
             }
@@ -176,7 +209,7 @@ export class ApiService {
             return null;
         }
 
-        return entry.data;
+        return entry.data as IHttpResponse<T>;
     }
 
     private storeInCache(request: IBuiltRequest, ctx: IHttpRequest, response: IHttpResponse): void {
@@ -201,7 +234,7 @@ export class ApiService {
 export class ApiRequestBuilder {
     private _url: string;
     private _method: string = 'GET';
-    private _data: any;
+    private _data: unknown;
     private _pathParams: Record<string, any> | undefined;
     private _queryString: Record<string, any> = {};
     private _headers: Record<string, string> = {};
@@ -212,6 +245,8 @@ export class ApiRequestBuilder {
     private _contentType: string = 'application/json';
     private _accept: string = 'application/json';
     private _responseType: 'json' | 'text' | 'blob' | 'arraybuffer' | 'auto' = 'auto';
+    private _transport: Transport | null = null;
+    private _fallback: number | false | undefined = undefined;
 
     constructor(
         private api: ApiService,
@@ -296,6 +331,24 @@ export class ApiRequestBuilder {
         return this;
     }
 
+    /**
+     * Binds the request to one transport, without falling back to the others: a refresh of an HttpOnly cookie, the
+     * bytes of a file (the socket does not carry them).
+     */
+    public withTransport(transport: Transport): this {
+        this._transport = transport;
+        return this;
+    }
+
+    /**
+     * Fallback of this request: a delay (ms) given to each transport before the next one replays it, or false for
+     * no fallback; without it, the fallback of the configuration.
+     */
+    public withFallback(fallback: number | false): this {
+        this._fallback = fallback;
+        return this;
+    }
+
     public withCache(config?: ICacheConfig): this {
         this._cache = {storage: 'session', ...config};
         return this;
@@ -343,6 +396,8 @@ export class ApiRequestBuilder {
             data: this._data,
             pathParams: this._pathParams,
             responseType: this._responseType,
+            transport: this._transport,
+            fallback: this._fallback,
             inputCodecs: this._inputCodecs,
             outputCodecs: this._outputCodecs,
             pagination: this._pagination,

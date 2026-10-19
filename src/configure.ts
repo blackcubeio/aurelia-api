@@ -1,7 +1,7 @@
 import { DI, IContainer } from "aurelia";
 import { InterfaceSymbol } from "@aurelia/kernel";
 import {Transport, TransportConfig, TransportEntry, TransportWithConfig} from './enums/api';
-import {ITransport} from './interfaces/api';
+import {ICodec, ITransport} from './interfaces/api';
 
 export interface CsrfConfig {
     enabled: boolean;
@@ -13,9 +13,16 @@ export interface ConfigInterface {
     transports?: TransportConfig;
     baseUrl?: string;
     csrf?: CsrfConfig;
+    /**
+     * Delay (ms) given to a transport before the request is replayed on the next one; null (default): no fallback,
+     * the first available transport answers. A request can override it with withFallback().
+     */
+    fallback?: number | null;
+    /** Codecs applied to every request and response, as registerGlobalCodec() */
+    codecs?: ICodec[];
 }
 
-/** Le délai d'attente d'une réponse sur le socket, en ms, quand la configuration n'en donne pas. */
+/** Delay (ms) a request waits for the socket answer when the configuration gives none. */
 export const DEFAULT_SOCKETIO_REQUEST_TIMEOUT = 5000;
 
 export interface IBleetConfiguration extends Configure {}
@@ -36,6 +43,7 @@ export class Configure {
 
     private _container: IContainer | null = null;
     private _transportInterfaces = new Map<Transport, InterfaceSymbol<ITransport>>();
+    private _globalCodecs: ICodec[] = [];
 
     setContainer(container: IContainer): void {
         this._container = container;
@@ -47,6 +55,31 @@ export class Configure {
 
     registerTransportInterface(type: Transport, iface: InterfaceSymbol<ITransport>): void {
         this._transportInterfaces.set(type, iface);
+    }
+
+    /**
+     * Codec applied to every request, after the CSRF codec and before the codecs of the request (encode), and to every
+     * response before the codecs of the request (decode): an Authorization header, a common decoding.
+     */
+    registerGlobalCodec(codec: ICodec): void {
+        this._globalCodecs.push(codec);
+    }
+
+    /**
+     * The codecs of the configuration (codecs), then the registered ones
+     */
+    getGlobalCodecs(): ICodec[] {
+        return [
+            ...(this._config.codecs ?? []),
+            ...this._globalCodecs,
+        ];
+    }
+
+    /**
+     * Delay (ms) before the fallback to the next transport, null when there is no fallback (default)
+     */
+    getFallback(): number | null {
+        return this._config.fallback ?? null;
     }
 
     getCsrfConfig(): CsrfConfig {
@@ -81,9 +114,8 @@ export class Configure {
     }
 
     /**
-     * Combien de temps (ms) une requête attend l'ack de ce transport — le socket — avant d'être rejetée : celui de
-     * l'entrée de transport (`requestTimeout`), sinon le défaut. Passé ce délai, l'`ApiService` rejoue la requête sur
-     * le transport suivant : le régler plus haut que la plus longue requête qui passe par le socket.
+     * How long (ms) a request waits for the ack of this transport — the socket — before it is rejected: the
+     * requestTimeout of the transport entry, else the default.
      */
     getRequestTimeout(transport: Transport): number {
         const entry = this.getTransportEntry(transport);
@@ -94,8 +126,23 @@ export class Configure {
         return timeout;
     }
 
-    /** L'entrée de configuration d'un transport, nue (`Transport.Http`) ou avec ses réglages ; `undefined` s'il n'est
-     * pas configuré. */
+    /**
+     * socket.io-client options of a connection opened without options of its own (`socketOptions` of the transport
+     * entry), none by default.
+     */
+    getSocketOptions(transport: Transport): Record<string, unknown> {
+        const entry = this.getTransportEntry(transport);
+        let options: Record<string, unknown> = {};
+        if (entry && this.isTransportWithConfig(entry) && entry.socketOptions !== undefined) {
+            options = entry.socketOptions;
+        }
+        return options;
+    }
+
+    /**
+     * The configuration entry of a transport, bare (`Transport.Http`) or with its settings; undefined when the
+     * transport is not configured.
+     */
     private getTransportEntry(transport: Transport): TransportEntry | undefined {
         const cfg = this._config.transports ?? Transport.Http;
         const entries: TransportEntry[] = Array.isArray(cfg) ? cfg : [cfg];
@@ -108,30 +155,17 @@ export class Configure {
         return typeof entry === 'object' && 'type' in entry;
     }
 
+    /**
+     * The transport registered for this type (ApiConfiguration registers Http and Socketio), null without container
+     * or registration.
+     */
     getTransport(type: Transport): ITransport | null {
-        if (!this._container) {
-            return null;
-        }
-
+        let transport: ITransport | null = null;
         const iface = this._transportInterfaces.get(type);
-        if (iface) {
-            return this._container.get(iface);
+        if (this._container !== null && iface !== undefined) {
+            transport = this._container.get(iface);
         }
-
-        if (type === Transport.Socketio) {
-            try {
-                const { ISocketioService } = require('./services/socketio-service');
-                this._transportInterfaces.set(type, ISocketioService);
-                return this._container.get(ISocketioService);
-            } catch (e) {
-                throw new Error(
-                    'Socketio transport configured but socket.io-client is not installed. ' +
-                    'Install it with: npm install socket.io-client'
-                );
-            }
-        }
-
-        return null;
+        return transport;
     }
 
     getAvailableTransports(): ITransport[] {
