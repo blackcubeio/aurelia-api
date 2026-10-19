@@ -1,0 +1,248 @@
+# @blackcube/aurelia-api
+
+Aurelia 2 API layer: a fluent request builder with codecs, cache and transport fallback,
+over HTTP (Fetch) and Socket.io.
+
+It has no UI. `@blackcube/aurelia-kit` builds on it, and it can be used on its own.
+
+## Installation
+
+```bash
+npm install @blackcube/aurelia-api
+```
+
+Peer dependencies: `aurelia` `^2.0.0-rc.2`, `@aurelia/kernel`, `@aurelia/fetch-client`,
+and `socket.io-client` `^4.8.1` only if the Socket.io transport is used.
+
+## Configuration
+
+Register `ApiConfiguration` once. It registers the HTTP transport.
+
+```typescript
+import Aurelia from 'aurelia';
+import { ApiConfiguration, Transport } from '@blackcube/aurelia-api';
+
+Aurelia.register(
+    ApiConfiguration.customize((config) => {
+        // one transport
+        config.transports = Transport.Http;
+
+        // one transport with its base URL
+        config.transports = { type: Transport.Http, baseUrl: '/api' };
+
+        // several transports: tried in order, the next one replays the request when one fails
+        config.transports = [
+            { type: Transport.Socketio, baseUrl: 'ws://localhost:3000', requestTimeout: 120000 },
+            { type: Transport.Http, baseUrl: '/api' },
+        ];
+
+        // global base URL (used when a transport has none)
+        config.baseUrl = '/api';
+
+        // CSRF header, read from <meta name="csrf" content="..."> (these are the defaults)
+        config.csrf = { enabled: true, metaName: 'csrf', headerName: 'X-CSRF-Token' };
+    })
+);
+```
+
+`@blackcube/aurelia-kit` users register `BleetConfiguration` instead: it calls `ApiConfiguration` itself
+and takes the same `customize()` callback.
+
+### requestTimeout (Socket.io only)
+
+A request sent on the socket waits `requestTimeout` ms for the server ack, then it is rejected and the
+`IApiService` replays it on the next transport. A request that lasts longer than this delay therefore reaches
+the server TWICE: set `requestTimeout` above the longest request going through the socket.
+Default: `DEFAULT_SOCKETIO_REQUEST_TIMEOUT` (5 000 ms).
+
+### IBleetConfiguration
+
+The configuration singleton.
+
+```typescript
+import { resolve } from 'aurelia';
+import { IBleetConfiguration } from '@blackcube/aurelia-api';
+
+const config = resolve(IBleetConfiguration);
+
+config.getConfig(): ConfigInterface
+config.get<T>(key: string): T
+config.set<T>(key: string, val: T): T
+config.getCsrfConfig(): CsrfConfig
+config.getTransports(): Transport[]
+config.getBaseUrl(transport: Transport): string
+config.getRequestTimeout(transport: Transport): number
+config.getTransport(type: Transport): ITransport | null
+config.getAvailableTransports(): ITransport[]
+```
+
+```typescript
+interface ConfigInterface {
+    transports?: TransportConfig;
+    baseUrl?: string;
+    csrf?: CsrfConfig;
+}
+
+interface CsrfConfig {
+    enabled: boolean;
+    metaName: string;
+    headerName: string;
+}
+
+type TransportConfig = TransportEntry | TransportEntry[];
+type TransportEntry = Transport | { type: Transport; baseUrl?: string; requestTimeout?: number };
+
+enum Transport {
+    Socketio = 'socketio',
+    Http = 'http',
+}
+```
+
+## IApiService
+
+```typescript
+import { resolve } from 'aurelia';
+import { IApiService } from '@blackcube/aurelia-api';
+
+const api = resolve(IApiService);
+
+api.url(path: string, params?: Record<string, any>): ApiRequestBuilder
+api.fetchHtml(url: string): Promise<IHttpResponse<string>>   // same as api.url(url).toText().get<string>()
+```
+
+The `:name` placeholders of the path are filled from `params`, or else from the request body. A placeholder
+found in neither throws `Missing path param ':name'` before anything is sent.
+
+Request pipeline, in this order: the CSRF codec (when `csrf.enabled`), the input codecs, the cache lookup,
+the first available transport (an unavailable one is skipped, a failing one hands over to the next), the
+output codecs, the cache store.
+
+### ApiRequestBuilder
+
+```typescript
+api.url('/users/:id', { id: 42 })
+    .queryString({ search: 'foo', page: 1 })
+
+    // request body
+    .fromJson(data?)            // Content-Type: application/json (default)
+    .fromForm(data?)            // Content-Type: application/x-www-form-urlencoded
+    .fromMultipart(formData?)   // multipart/form-data
+
+    // response format
+    .toJson()                   // Accept: application/json (default)
+    .toText()
+    .toBlob()
+    .toXls()
+    .toArrayBuffer()
+
+    // codecs: encode() runs on the request before sending, decode() on the response
+    .withInputCodec(codec)
+    .withOutputCodec(codec)
+
+    // options
+    .withPagination({ pageSize: 20, page: 1 })
+    .withCache({ ttl: 300, storage: 'session' })   // storage: 'memory' | 'session'
+
+    // execution
+    .get<T>()
+    .post<T>()
+    .put<T>()
+    .patch<T>()
+    .delete<T>()
+    .request<T>(verb)
+```
+
+Every execution method returns `Promise<IHttpResponse<T>>`:
+
+```typescript
+interface IHttpResponse<T = any> {
+    statusCode: number;
+    headers: Record<string, string>;
+    body: T;
+    pagination?: { page: number; pageCount: number; pageSize: number; totalCount: number };
+}
+```
+
+### Examples
+
+```typescript
+api.url('/users').get<User[]>()
+    .then((response) => {
+        this.users = response.body;
+    });
+
+api.url('/users')
+    .fromJson({ name: 'John', email: 'john@example.com' })
+    .post<User>();
+
+api.url('/upload')
+    .fromMultipart(formData)
+    .post<UploadResult>();
+
+api.url('/products')
+    .withCache({ ttl: 60, storage: 'session' })
+    .get<Product[]>();
+```
+
+## Codecs
+
+A codec transforms the request (`encode`) and/or the response (`decode`):
+
+```typescript
+interface ICodec<TIn = any, TOut = any> {
+    encode?: (ctx: IHttpRequest<TIn>) => Promise<IHttpRequest<TIn>>;
+    decode?: (ctx: IHttpResponse<TOut>) => Promise<IHttpResponse<TOut>>;
+}
+
+interface IHttpRequest<T = any> {
+    url: string;
+    method: string;
+    headers: Record<string, string>;
+    data?: T;
+    pathParams?: Record<string, any>;
+}
+```
+
+| Codec | Effect |
+|---|---|
+| `RequestCodec.codec` | adds `X-Requested-With: XMLHttpRequest` |
+| `AjaxifyCodec.codec` | adds `X-Requested-For: Ajaxify` |
+| `CsrfCodec.codec` | adds `X-CSRF-Token` from `<meta name="csrf">` |
+| `CsrfCodec.fromConfig(csrfConfig)` | same, with the meta and header names of the configuration |
+
+`CsrfCodec.fromConfig()` runs first on every request when `csrf.enabled` is true; there is no need to add it.
+
+## Transports
+
+| Service | Transport | Notes |
+|---|---|---|
+| `IHttpService` | `Transport.Http` | Fetch, `credentials: include`, `X-Requested-With: XMLHttpRequest`; registered by `ApiConfiguration` |
+| `ISocketioService` | `Transport.Socketio` | needs `socket.io-client`; one socket per namespace, managed by `ISocketioManagerService` |
+
+```typescript
+interface ITransport {
+    readonly type: Transport;
+    isAvailable(): boolean;
+    prepareRequest(ctx: IHttpRequest): IHttpRequest;
+    execute<T>(ctx: IHttpRequest, responseType?: string): Promise<IHttpResponse<T>>;
+}
+```
+
+`ISocketioService`:
+
+```typescript
+socket.connect(namespace?: string, options?: Record<string, any>): Promise<void>
+socket.disconnect(): void
+socket.isConnected(): boolean
+socket.isAvailable(): boolean   // connected, or a connection is in flight
+```
+
+## Exports
+
+`ApiConfiguration`, `IBleetConfiguration`, `ConfigInterface`, `CsrfConfig`, `DEFAULT_SOCKETIO_REQUEST_TIMEOUT`,
+`Transport`, `TransportConfig`, `ITransport`, `IApiService`, `IHttpService`, `ISocketioService`,
+`ISocketioManagerService`, `RequestCodec`, `AjaxifyCodec`, `CsrfCodec`.
+
+## License
+
+BSD-3-Clause, see [LICENSE.md](LICENSE.md).
