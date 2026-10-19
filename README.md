@@ -11,12 +11,15 @@ It has no UI. `@blackcube/aurelia-kit` builds on it, and it can be used on its o
 npm install @blackcube/aurelia-api
 ```
 
-Peer dependencies: `aurelia` `^2.0.0-rc.2`, `@aurelia/kernel`, `@aurelia/fetch-client`,
-and `socket.io-client` `^4.8.1` only if the Socket.io transport is used.
+Peer dependencies: `aurelia` `^2.0.0-rc.2`, `@aurelia/kernel`, `@aurelia/fetch-client`, `socket.io-client` `^4.8.1`
+(imported as an ES module, so it must be installed even when only HTTP is used).
+
+The package is ESM only (`dist/index.es.js`, built by Vite in library mode).
 
 ## Configuration
 
-Register `ApiConfiguration` once. It registers the HTTP transport.
+Register `ApiConfiguration` once. It registers the HTTP and Socket.io transports; `config.transports` says which
+ones are used, in which order.
 
 ```typescript
 import Aurelia from 'aurelia';
@@ -32,7 +35,13 @@ Aurelia.register(
 
         // several transports: tried in order, the next one replays the request when one fails
         config.transports = [
-            { type: Transport.Socketio, baseUrl: 'ws://localhost:3000', requestTimeout: 120000 },
+            {
+                type: Transport.Socketio,
+                baseUrl: 'ws://localhost:3000',
+                requestTimeout: 120000,
+                // options of a socket opened by a request, on() or emit(); auth as a function: fresh token at each handshake
+                socketOptions: { auth: (cb) => cb({ token: localStorage.getItem('token') }) },
+            },
             { type: Transport.Http, baseUrl: '/api' },
         ];
 
@@ -57,7 +66,13 @@ Default: `DEFAULT_SOCKETIO_REQUEST_TIMEOUT` (5 000 ms).
 
 ### IBleetConfiguration
 
-The configuration singleton.
+The configuration singleton. Besides the options above:
+
+```typescript
+const config = resolve(IBleetConfiguration);
+config.registerGlobalCodec(codec: ICodec): void   // applied to every request and response, see Codecs
+config.registerTransportInterface(type, iface)     // replaces a transport implementation
+```
 
 ```typescript
 import { resolve } from 'aurelia';
@@ -113,9 +128,12 @@ api.fetchHtml(url: string): Promise<IHttpResponse<string>>   // same as api.url(
 The `:name` placeholders of the path are filled from `params`, or else from the request body. A placeholder
 found in neither throws `Missing path param ':name'` before anything is sent.
 
-Request pipeline, in this order: the CSRF codec (when `csrf.enabled`), the input codecs, the cache lookup,
-the first available transport (an unavailable one is skipped, a failing one hands over to the next), the
-output codecs, the cache store.
+Request pipeline, in this order: the CSRF codec (when `csrf.enabled`), the global codecs, the input codecs, the
+cache lookup, the first available transport (an unavailable one is skipped, a failing one hands over to the next;
+only the bound one with `withTransport()`), the global codecs (decode), the output codecs, the cache store.
+
+In HTTP, a placeholder filled from the body removes that field from the body; a body field named like a param
+given in `params` stays in the body.
 
 ### ApiRequestBuilder
 
@@ -140,6 +158,7 @@ api.url('/users/:id', { id: 42 })
     .withOutputCodec(codec)
 
     // options
+    .withTransport(Transport.Http)   // this transport only, no fallback (HttpOnly cookie refresh, file bytes)
     .withPagination({ pageSize: 20, page: 1 })
     .withCache({ ttl: 300, storage: 'session' })   // storage: 'memory' | 'session'
 
@@ -152,7 +171,9 @@ api.url('/users/:id', { id: 42 })
     .request<T>(verb)
 ```
 
-Every execution method returns `Promise<IHttpResponse<T>>`:
+Every execution method returns `Promise<IHttpResponse<T>>`; the promise is not rejected on an error status, read
+`statusCode`. An error answered in JSON is read as JSON even when `toBlob()` / `toText()` was asked, so its message
+is kept:
 
 ```typescript
 interface IHttpResponse<T = any> {
@@ -212,12 +233,20 @@ interface IHttpRequest<T = any> {
 
 `CsrfCodec.fromConfig()` runs first on every request when `csrf.enabled` is true; there is no need to add it.
 
+A codec needed on every request (an `Authorization` header, a common decoding) is registered once:
+
+```typescript
+resolve(IBleetConfiguration).registerGlobalCodec({
+    encode: (ctx) => Promise.resolve({ ...ctx, headers: { ...ctx.headers, Authorization: `Bearer ${token()}` } }),
+});
+```
+
 ## Transports
 
 | Service | Transport | Notes |
 |---|---|---|
 | `IHttpService` | `Transport.Http` | Fetch, `credentials: include`, `X-Requested-With: XMLHttpRequest`; registered by `ApiConfiguration` |
-| `ISocketioService` | `Transport.Socketio` | needs `socket.io-client`; one socket per namespace, managed by `ISocketioManagerService` |
+| `ISocketioService` | `Transport.Socketio` | one socket per namespace, managed by `ISocketioManagerService`; registered by `ApiConfiguration` |
 
 ```typescript
 interface ITransport {
@@ -239,9 +268,10 @@ socket.isAvailable(): boolean   // connected, or a connection is in flight
 
 ## Exports
 
-`ApiConfiguration`, `IBleetConfiguration`, `ConfigInterface`, `CsrfConfig`, `DEFAULT_SOCKETIO_REQUEST_TIMEOUT`,
-`Transport`, `TransportConfig`, `ITransport`, `IApiService`, `IHttpService`, `ISocketioService`,
-`ISocketioManagerService`, `RequestCodec`, `AjaxifyCodec`, `CsrfCodec`.
+`ApiConfiguration`, `IBleetConfiguration`, `DEFAULT_SOCKETIO_REQUEST_TIMEOUT`, `Transport`, `IApiService`,
+`IHttpService`, `ISocketioService`, `ISocketioManagerService`, `RequestCodec`, `AjaxifyCodec`, `CsrfCodec`.
+Types: `ConfigInterface`, `CsrfConfig`, `TransportConfig`, `ITransport`, `ICodec`, `IHttpRequest`, `IHttpResponse`,
+`IPagination`.
 
 ## License
 

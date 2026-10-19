@@ -11,6 +11,7 @@ import {
 } from '../interfaces/api';
 import {IBleetConfiguration} from '../configure';
 import {CsrfCodec} from '../codecs/csrf-codec';
+import {Transport} from '../enums/api';
 
 export interface IApiService extends ApiService {}
 export const IApiService = /*@__PURE__*/DI.createInterface<IApiService>(
@@ -56,11 +57,17 @@ export class ApiService {
         };
 
         const csrfConfig = this.config.getCsrfConfig();
+        const globalCodecs = this.config.getGlobalCodecs();
         const allInputCodecs: ICodec[] = [];
         if (csrfConfig.enabled) {
             allInputCodecs.push(CsrfCodec.fromConfig(csrfConfig));
         }
+        allInputCodecs.push(...globalCodecs);
         allInputCodecs.push(...request.inputCodecs);
+        const allOutputCodecs: ICodec[] = [
+            ...globalCodecs,
+            ...request.outputCodecs,
+        ];
 
         const ctxPromise = allInputCodecs.reduce(
             (promise, codec) => codec.encode ? promise.then((ctx) => codec.encode!(ctx)) : promise,
@@ -76,9 +83,9 @@ export class ApiService {
                 }
             }
 
-            return this.executeWithFallback<T>(ctx, request.responseType)
+            return this.executeWithFallback<T>(ctx, request.responseType, request.transport)
                 .then((response) => {
-                    return request.outputCodecs.reduce(
+                    return allOutputCodecs.reduce(
                         (promise, codec) => codec.decode ? promise.then((r) => codec.decode!(r)) : promise,
                         Promise.resolve(response)
                     );
@@ -92,11 +99,17 @@ export class ApiService {
         });
     }
 
+    /**
+     * Tries the configured transports in order; a request bound to one transport (withTransport) only uses it.
+     */
     private executeWithFallback<T>(
         ctx: IHttpRequest,
-        responseType: 'json' | 'text' | 'blob' | 'arraybuffer' | 'auto'
+        responseType: 'json' | 'text' | 'blob' | 'arraybuffer' | 'auto',
+        only: Transport | null
     ): Promise<IHttpResponse<T>> {
-        const transports = this.config.getAvailableTransports();
+        const transports = this.config.getAvailableTransports().filter((candidate) => {
+            return only === null || candidate.type === only;
+        });
 
         if (transports.length === 0) {
             return Promise.reject(new Error('No transport available'));
@@ -212,6 +225,7 @@ export class ApiRequestBuilder {
     private _contentType: string = 'application/json';
     private _accept: string = 'application/json';
     private _responseType: 'json' | 'text' | 'blob' | 'arraybuffer' | 'auto' = 'auto';
+    private _transport: Transport | null = null;
 
     constructor(
         private api: ApiService,
@@ -296,6 +310,15 @@ export class ApiRequestBuilder {
         return this;
     }
 
+    /**
+     * Binds the request to one transport, without falling back to the others: a refresh of an HttpOnly cookie, the
+     * bytes of a file (the socket does not carry them).
+     */
+    public withTransport(transport: Transport): this {
+        this._transport = transport;
+        return this;
+    }
+
     public withCache(config?: ICacheConfig): this {
         this._cache = {storage: 'session', ...config};
         return this;
@@ -343,6 +366,7 @@ export class ApiRequestBuilder {
             data: this._data,
             pathParams: this._pathParams,
             responseType: this._responseType,
+            transport: this._transport,
             inputCodecs: this._inputCodecs,
             outputCodecs: this._outputCodecs,
             pagination: this._pagination,

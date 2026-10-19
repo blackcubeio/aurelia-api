@@ -62,11 +62,15 @@ export class HttpService implements ITransport {
         const paramPattern = /:[a-zA-Z_][a-zA-Z0-9_-]*/g;
         const matches = ctx.url.match(paramPattern) ?? [];
 
+        // a value taken from the body leaves the body; a body field named like a path param given apart stays
         for (const match of matches) {
             const paramName = match.slice(1);
-            const value = paramName in pathParams ? pathParams[paramName] : remainingData[paramName];
+            const fromPathParams = paramName in pathParams;
+            const value = fromPathParams ? pathParams[paramName] : remainingData[paramName];
             url = url.replace(match, encodeURIComponent(String(value)));
-            delete remainingData[paramName];
+            if (fromPathParams === false) {
+                delete remainingData[paramName];
+            }
         }
 
         return {
@@ -111,9 +115,15 @@ export class HttpService implements ITransport {
             headers[key] = value;
         });
 
-        const effectiveType = responseType === 'auto'
-            ? this.detectResponseType(response.headers.get('Content-Type'))
-            : responseType;
+        // an error answered in JSON is read as JSON whatever the expected type (blob, text): its message is kept
+        const isJsonError = response.ok === false
+            && (response.headers.get('Content-Type') ?? '').toLowerCase().includes('application/json');
+        let effectiveType: string = responseType;
+        if (isJsonError === true) {
+            effectiveType = 'json';
+        } else if (responseType === 'auto') {
+            effectiveType = this.detectResponseType(response.headers.get('Content-Type'));
+        }
 
         return this.parseBody<T>(response, effectiveType)
             .then((body) => ({

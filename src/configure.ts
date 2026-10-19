@@ -1,7 +1,7 @@
 import { DI, IContainer } from "aurelia";
 import { InterfaceSymbol } from "@aurelia/kernel";
 import {Transport, TransportConfig, TransportEntry, TransportWithConfig} from './enums/api';
-import {ITransport} from './interfaces/api';
+import {ICodec, ITransport} from './interfaces/api';
 
 export interface CsrfConfig {
     enabled: boolean;
@@ -36,6 +36,7 @@ export class Configure {
 
     private _container: IContainer | null = null;
     private _transportInterfaces = new Map<Transport, InterfaceSymbol<ITransport>>();
+    private _globalCodecs: ICodec[] = [];
 
     setContainer(container: IContainer): void {
         this._container = container;
@@ -47,6 +48,18 @@ export class Configure {
 
     registerTransportInterface(type: Transport, iface: InterfaceSymbol<ITransport>): void {
         this._transportInterfaces.set(type, iface);
+    }
+
+    /**
+     * Codec applied to every request, after the CSRF codec and before the codecs of the request (encode), and to every
+     * response before the codecs of the request (decode): an Authorization header, a common decoding.
+     */
+    registerGlobalCodec(codec: ICodec): void {
+        this._globalCodecs.push(codec);
+    }
+
+    getGlobalCodecs(): ICodec[] {
+        return [...this._globalCodecs];
     }
 
     getCsrfConfig(): CsrfConfig {
@@ -94,6 +107,19 @@ export class Configure {
         return timeout;
     }
 
+    /**
+     * socket.io-client options of a connection opened without options of its own (`socketOptions` of the transport
+     * entry), none by default.
+     */
+    getSocketOptions(transport: Transport): Record<string, any> {
+        const entry = this.getTransportEntry(transport);
+        let options: Record<string, any> = {};
+        if (entry && this.isTransportWithConfig(entry) && entry.socketOptions !== undefined) {
+            options = entry.socketOptions;
+        }
+        return options;
+    }
+
     /** L'entrée de configuration d'un transport, nue (`Transport.Http`) ou avec ses réglages ; `undefined` s'il n'est
      * pas configuré. */
     private getTransportEntry(transport: Transport): TransportEntry | undefined {
@@ -108,30 +134,17 @@ export class Configure {
         return typeof entry === 'object' && 'type' in entry;
     }
 
+    /**
+     * The transport registered for this type (ApiConfiguration registers Http and Socketio), null without container
+     * or registration.
+     */
     getTransport(type: Transport): ITransport | null {
-        if (!this._container) {
-            return null;
-        }
-
+        let transport: ITransport | null = null;
         const iface = this._transportInterfaces.get(type);
-        if (iface) {
-            return this._container.get(iface);
+        if (this._container !== null && iface !== undefined) {
+            transport = this._container.get(iface);
         }
-
-        if (type === Transport.Socketio) {
-            try {
-                const { ISocketioService } = require('./services/socketio-service');
-                this._transportInterfaces.set(type, ISocketioService);
-                return this._container.get(ISocketioService);
-            } catch (e) {
-                throw new Error(
-                    'Socketio transport configured but socket.io-client is not installed. ' +
-                    'Install it with: npm install socket.io-client'
-                );
-            }
-        }
-
-        return null;
+        return transport;
     }
 
     getAvailableTransports(): ITransport[] {

@@ -13,6 +13,11 @@ export interface TransportWithConfig {
      * requête plus longue que ce délai part deux fois. Défaut : `DEFAULT_SOCKETIO_REQUEST_TIMEOUT` (5 000 ms).
      */
     requestTimeout?: number;
+    /**
+     * Socketio only: socket.io-client options of a connection opened without options of its own (by a request,
+     * `on()` or `emit()`), e.g. `auth: (cb) => cb({ token })`, called at each handshake so the token is fresh.
+     */
+    socketOptions?: Record<string, any>;
 }
 
 export type TransportEntry = Transport | TransportWithConfig;

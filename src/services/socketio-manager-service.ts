@@ -1,23 +1,7 @@
 import {DI, ILogger, IPlatform, resolve} from 'aurelia';
-import type {Socket} from 'socket.io-client';
+import {io, type Socket} from 'socket.io-client';
 import {IBleetConfiguration} from '../configure';
 import {Transport} from '../enums/api';
-
-let io: typeof import('socket.io-client').io | null = null;
-
-function getSocketIo(): typeof import('socket.io-client').io {
-    if (!io) {
-        try {
-            io = require('socket.io-client').io;
-        } catch {
-            throw new Error(
-                'socket.io-client is not installed. ' +
-                'Install it with: npm install socket.io-client'
-            );
-        }
-    }
-    return io;
-}
 
 interface IListener {
     event: string;
@@ -88,10 +72,11 @@ export class SocketioManagerService {
         const promise = new Promise<boolean>((resolve) => {
             const url = this.config.getBaseUrl(Transport.Socketio) + namespace;
             this.logger.trace('connect', url);
-            const socket = getSocketIo()(url, {
+            // options given to connect() for this namespace, else the socketOptions of the Socketio transport entry
+            const socket = io(url, {
                 transports: ['websocket'],
                 timeout: 20000,
-                ...(this.options.get(namespace) ?? {}),
+                ...(this.options.get(namespace) ?? this.config.getSocketOptions(Transport.Socketio)),
                 reconnection: false, // reconnexion gérée manuellement (backoff)
             });
             this.setupSocketListeners(socket, namespace);
