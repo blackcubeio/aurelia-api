@@ -10,10 +10,10 @@ export const ISocketioService = DI.createInterface<ISocketioService>(
 );
 
 /**
- * Transport WS de l'ApiService (requête/réponse via ack `method:url`). N'ouvre PAS son propre socket : il DÉLÈGUE
- * au SocketioManagerService — un seul socket socket.io par namespace, partagé avec le live (push), qui porte la
- * reconnexion et le jeton frais. Évite la double connexion (socket.io force une 2e connexion si le même namespace
- * est ré-ouvert via un autre Manager). Repris de Blips (3.6.0-beta4).
+ * Socket transport of the ApiService (request / response through the ack of `method:url`). It opens NO socket of its
+ * own: it DELEGATES to the SocketioManagerService — one socket.io socket per namespace, shared with the live (push)
+ * layer, which carries the reconnection and the fresh token. No double connection (socket.io forces a second
+ * connection when the same namespace is opened again through another Manager).
  */
 export class SocketioService implements ITransport {
     public readonly type = Transport.Socketio;
@@ -30,18 +30,22 @@ export class SocketioService implements ITransport {
         return this.manager.isConnected(this.namespace);
     }
 
-    // Disponible si le socket est connecté OU si une connexion est EN VOL (on préfère attendre le WS). Sans
-    // connexion demandée, rien n'est en vol → false → l'ApiService part direct en REST (fallback). Connexion voulue
-    // mais WS échoué (ni connecté ni en vol) → false aussi → REST, sans relancer une connexion à chaque requête.
+    /**
+     * Available when the socket is connected OR a connection is in flight (the socket is worth waiting for). Without
+     * a connection asked, nothing is in flight: not available, the ApiService takes the next transport. A wanted
+     * connection that failed (neither connected nor in flight): not available either, without a new connection at
+     * each request.
+     */
     public isAvailable(): boolean {
         return this.isConnected() || this.manager.isConnecting(this.namespace);
     }
 
-    // Le WS matche le canal sur le TEMPLATE (`method:/url`, exact). On retire donc la query string de l'URL (sinon le
-    // canal `get:/exchanges?tradable=1` ne matche jamais `get:/exchanges`) et on passe ses params dans le `data`
-    // (body) — le serveur les y lit (ex. `body.tradable`). Les pathParams (`:id`) restent aussi dans le data.
-    // The path params and the query string join the body; a field of the body wins over a param of the same name
-    // (as in HTTP). A FormData is flattened first (socket.io cannot carry it; files are left out).
+    /**
+     * The server matches the channel on the url TEMPLATE (`method:/url`, exact): the query string leaves the url
+     * (`get:/exchanges?tradable=1` would never match `get:/exchanges`) and its params go in the body, where the server
+     * reads them. The path params and the query params join the body; a field of the body wins over a param of the
+     * same name (as in HTTP).
+     */
     public prepareRequest(ctx: IHttpRequest): IHttpRequest {
         const [path, qs] = ctx.url.split('?');
         const query = qs
@@ -55,19 +59,24 @@ export class SocketioService implements ITransport {
         };
     }
 
-    private flatten(formData: FormData): Record<string, any> {
-        const obj: Record<string, any> = {};
+    /**
+     * socket.io cannot carry a FormData: its fields become an object, the files are left out.
+     */
+    private flatten(formData: FormData): Record<string, FormDataEntryValue> {
+        const fields: Record<string, FormDataEntryValue> = {};
         formData.forEach((value, key) => {
             if ((value instanceof File) === false) {
-                obj[key] = value;
+                fields[key] = value;
             }
         });
-        return obj;
+        return fields;
     }
 
-    // Les options sont celles de socket.io-client (`auth` en fonction pour un jeton frais à chaque handshake) ;
-    // le gestionnaire les garde et les rejoue à chaque reconnexion. Ne rejette jamais : le backoff prend la suite.
-    public connect(namespace: string = '/', options?: Record<string, any>): Promise<void> {
+    /**
+     * The options are the socket.io-client ones (`auth` as a function for a fresh token at each handshake); the
+     * manager keeps them and replays them at each reconnection. Never rejects: the backoff takes over.
+     */
+    public connect(namespace: string = '/', options?: Record<string, unknown>): Promise<void> {
         this.namespace = namespace;
         return this.manager.connect(namespace, options).then(() => undefined);
     }
@@ -76,25 +85,16 @@ export class SocketioService implements ITransport {
         this.manager.disconnect(this.namespace);
     }
 
+    /**
+     * A connection still in flight (shell and page racing at boot) is waited for before emitting; a failed
+     * connection rejects the request.
+     */
     public execute<T>(ctx: IHttpRequest, _responseType?: string): Promise<IHttpResponse<T>> {
         this.logger.trace('execute', ctx.method, ctx.url);
 
         const channel = `${ctx.method.toLowerCase()}:${ctx.url}`;
-        let data = ctx.data ?? {};
+        const data = ctx.data instanceof FormData ? this.flatten(ctx.data) : (ctx.data ?? {});
 
-        // Socket.io ne peut pas transporter FormData → on aplatit en objet (les File sont ignorés).
-        if (data instanceof FormData) {
-            const obj: Record<string, any> = {};
-            data.forEach((value, key) => {
-                if (!(value instanceof File)) {
-                    obj[key] = value;
-                }
-            });
-            data = obj;
-        }
-
-        // Si la connexion est encore EN VOL (course shell/page au boot), on l'attend avant d'émettre — sinon on
-        // partirait en REST alors qu'un WS arrive. Connexion échouée → reject → l'ApiService retombe sur REST.
         const ready = this.isConnected()
             ? Promise.resolve(true)
             : this.manager.connect(this.namespace);
@@ -106,7 +106,7 @@ export class SocketioService implements ITransport {
                       channel,
                       data,
                   )
-                : Promise.reject(new Error('WS indisponible')),
+                : Promise.reject(new Error('Socket unavailable')),
         );
     }
 }

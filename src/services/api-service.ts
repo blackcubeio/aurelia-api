@@ -44,6 +44,10 @@ export class ApiService {
         return this.url(url).toText().get<string>();
     }
 
+    /**
+     * An error status rejects with the whole response (status, headers, decoded body), as a success resolves; only
+     * the successes go in the cache.
+     */
     public execute<T>(request: IBuiltRequest): Promise<IHttpResponse<T>> {
         this.logger.trace('execute', request.method, request.url);
 
@@ -93,7 +97,6 @@ export class ApiService {
                     );
                 })
                 .then((response) => {
-                    // an error status rejects with the whole response (status, headers, decoded body), as a success resolves
                     let result: Promise<IHttpResponse<T>> = Promise.resolve(response);
                     if (response.statusCode >= 400) {
                         result = Promise.reject(response);
@@ -158,12 +161,12 @@ export class ApiService {
         });
     }
 
-    private validateParams(url: string, pathParams?: Record<string, any>, data?: Record<string, any>): void {
+    private validateParams(url: string, pathParams?: Record<string, any>, data?: unknown): void {
         const matches = url.match(ApiService.PARAM_PATTERN) ?? [];
         for (const match of matches) {
             const paramName = match.slice(1);
             const inPathParams = pathParams !== undefined && paramName in pathParams;
-            const inData = data !== undefined && paramName in data;
+            const inData = typeof data === 'object' && data !== null && paramName in data;
             if (!inPathParams && !inData) {
                 throw new Error(`Missing path param '${match}'`);
             }
@@ -206,7 +209,7 @@ export class ApiService {
             return null;
         }
 
-        return entry.data;
+        return entry.data as IHttpResponse<T>;
     }
 
     private storeInCache(request: IBuiltRequest, ctx: IHttpRequest, response: IHttpResponse): void {
@@ -231,7 +234,7 @@ export class ApiService {
 export class ApiRequestBuilder {
     private _url: string;
     private _method: string = 'GET';
-    private _data: any;
+    private _data: unknown;
     private _pathParams: Record<string, any> | undefined;
     private _queryString: Record<string, any> = {};
     private _headers: Record<string, string> = {};

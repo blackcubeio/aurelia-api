@@ -22,7 +22,7 @@ export interface ConfigInterface {
     codecs?: ICodec[];
 }
 
-/** Le délai d'attente d'une réponse sur le socket, en ms, quand la configuration n'en donne pas. */
+/** Delay (ms) a request waits for the socket answer when the configuration gives none. */
 export const DEFAULT_SOCKETIO_REQUEST_TIMEOUT = 5000;
 
 export interface IBleetConfiguration extends Configure {}
@@ -114,9 +114,8 @@ export class Configure {
     }
 
     /**
-     * Combien de temps (ms) une requête attend l'ack de ce transport — le socket — avant d'être rejetée : celui de
-     * l'entrée de transport (`requestTimeout`), sinon le défaut. Passé ce délai, l'`ApiService` rejoue la requête sur
-     * le transport suivant : le régler plus haut que la plus longue requête qui passe par le socket.
+     * How long (ms) a request waits for the ack of this transport — the socket — before it is rejected: the
+     * requestTimeout of the transport entry, else the default.
      */
     getRequestTimeout(transport: Transport): number {
         const entry = this.getTransportEntry(transport);
@@ -131,17 +130,19 @@ export class Configure {
      * socket.io-client options of a connection opened without options of its own (`socketOptions` of the transport
      * entry), none by default.
      */
-    getSocketOptions(transport: Transport): Record<string, any> {
+    getSocketOptions(transport: Transport): Record<string, unknown> {
         const entry = this.getTransportEntry(transport);
-        let options: Record<string, any> = {};
+        let options: Record<string, unknown> = {};
         if (entry && this.isTransportWithConfig(entry) && entry.socketOptions !== undefined) {
             options = entry.socketOptions;
         }
         return options;
     }
 
-    /** L'entrée de configuration d'un transport, nue (`Transport.Http`) ou avec ses réglages ; `undefined` s'il n'est
-     * pas configuré. */
+    /**
+     * The configuration entry of a transport, bare (`Transport.Http`) or with its settings; undefined when the
+     * transport is not configured.
+     */
     private getTransportEntry(transport: Transport): TransportEntry | undefined {
         const cfg = this._config.transports ?? Transport.Http;
         const entries: TransportEntry[] = Array.isArray(cfg) ? cfg : [cfg];

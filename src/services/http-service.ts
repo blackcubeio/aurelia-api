@@ -12,13 +12,16 @@ export const IHttpService = DI.createInterface<IHttpService>(
 
 export class HttpService implements ITransport {
     public readonly type = Transport.Http;
+
+    /**
+     * The headers come from the codecs (RequestCodec is a global codec); credentials is a fetch option.
+     */
     public constructor(
         private readonly logger: ILogger = resolve(ILogger).scopeTo('HttpService'),
         private readonly httpClient: IHttpClient = resolve(IHttpClient),
         private readonly config: IBleetConfiguration = resolve(IBleetConfiguration),
     ) {
         this.logger.trace('constructor');
-        // the headers come from the codecs (RequestCodec is a global codec); credentials is a fetch option
         this.httpClient.configure((config: HttpClientConfiguration) => {
             config.withDefaults({
                 credentials: 'include'
@@ -43,9 +46,10 @@ export class HttpService implements ITransport {
         const paramPattern = /:[a-zA-Z_][a-zA-Z0-9_-]*/g;
         const matches = ctx.url.match(paramPattern) ?? [];
         const usedParams: string[] = [];
-        let data: any;
+        let data: FormData | Record<string, unknown>;
 
         if (ctx.data instanceof FormData) {
+            const formData: FormData = ctx.data;
             for (const match of matches) {
                 const paramName = match.slice(1);
                 if (paramName in pathParams) {
@@ -53,30 +57,31 @@ export class HttpService implements ITransport {
                     usedParams.push(paramName);
                 }
             }
-            data = ctx.data;
             for (const [name, value] of Object.entries(pathParams)) {
-                if (usedParams.includes(name) === false && data.has(name) === false) {
-                    data.append(name, String(value));
+                if (usedParams.includes(name) === false && formData.has(name) === false) {
+                    formData.append(name, String(value));
                 }
             }
+            data = formData;
         } else {
-            data = {...ctx.data};
+            const fields: Record<string, unknown> = {...ctx.data};
             for (const match of matches) {
                 const paramName = match.slice(1);
                 const fromPathParams = paramName in pathParams;
-                const value = fromPathParams ? pathParams[paramName] : data[paramName];
+                const value = fromPathParams ? pathParams[paramName] : fields[paramName];
                 url = url.replace(match, encodeURIComponent(String(value)));
                 if (fromPathParams === true) {
                     usedParams.push(paramName);
                 } else {
-                    delete data[paramName];
+                    delete fields[paramName];
                 }
             }
             for (const [name, value] of Object.entries(pathParams)) {
-                if (usedParams.includes(name) === false && (name in data) === false) {
-                    data[name] = value;
+                if (usedParams.includes(name) === false && (name in fields) === false) {
+                    fields[name] = value;
                 }
             }
+            data = fields;
         }
 
         return {
@@ -87,6 +92,9 @@ export class HttpService implements ITransport {
         };
     }
 
+    /**
+     * Without a body (GET…), the data goes in the query string: the server reads it there as it reads the body.
+     */
     public execute<T>(
         ctx: IHttpRequest,
         responseType: 'json' | 'text' | 'blob' | 'arraybuffer' | 'auto' = 'json'
@@ -97,7 +105,6 @@ export class HttpService implements ITransport {
         const headers = { ...ctx.headers };
         let url = ctx.url;
 
-        // without a body (GET…), the data goes in the query string: the server reads it there as it reads the body
         if (hasBody === false && ctx.data && (ctx.data instanceof FormData) === false) {
             const params = new URLSearchParams();
             for (const [key, value] of Object.entries(ctx.data)) {
@@ -130,13 +137,15 @@ export class HttpService implements ITransport {
             .then((response) => this.parseResponse<T>(response, responseType));
     }
 
+    /**
+     * An error answered in JSON is read as JSON whatever the expected type (blob, text): its message is kept.
+     */
     private parseResponse<T>(response: Response, responseType: string): Promise<IHttpResponse<T>> {
         const headers: Record<string, string> = {};
         response.headers.forEach((value, key) => {
             headers[key] = value;
         });
 
-        // an error answered in JSON is read as JSON whatever the expected type (blob, text): its message is kept
         const isJsonError = response.ok === false
             && (response.headers.get('Content-Type') ?? '').toLowerCase().includes('application/json');
         let effectiveType: string = responseType;
