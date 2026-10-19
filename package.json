@@ -1,0 +1,44 @@
+{
+    "name": "@blackcube/aurelia-api",
+    "version": "1.0.0",
+    "description": "Blackcube Aurelia 2 API layer: request builder, codecs, HTTP and Socket.io transports",
+    "author": "Philippe Gaultier <philippe@blackcube.io>",
+    "license": "BSD-3-Clause",
+    "type": "module",
+    "module": "./dist/index.es.js",
+    "types": "./dist/types/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/types/index.d.ts",
+            "import": "./dist/index.es.js"
+        }
+    },
+    "files": [
+        "dist"
+    ],
+    "devDependencies": {
+        "@aurelia/vite-plugin": "^2.0.0-rc.2",
+        "@types/node": "^22.10.2",
+        "rimraf": "^6.1.2",
+        "socket.io-client": "^4.8.1",
+        "typescript": "~6.0.2",
+        "vite": "^8.3.4"
+    },
+    "peerDependencies": {
+        "@aurelia/fetch-client": "^2.0.0-rc.2",
+        "@aurelia/kernel": "^2.0.0-rc.2",
+        "aurelia": "^2.0.0-rc.2",
+        "socket.io-client": "^4.8.1"
+    },
+    "peerDependenciesMeta": {
+        "socket.io-client": {
+            "optional": true
+        }
+    },
+    "scripts": {
+        "clean": "rimraf ./dist",
+        "build": "vite build && tsc --emitDeclarationOnly",
+        "prebuild": "npm run clean",
+        "build:watch": "vite build --watch"
+    }
+}
