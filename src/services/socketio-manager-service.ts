@@ -1,7 +1,7 @@
 import {DI, ILogger, IPlatform, resolve} from 'aurelia';
 import {io, type Socket} from 'socket.io-client';
 import {IBleetConfiguration} from '../configure';
-import {Transport} from '../enums/api';
+import {SocketioOptions, Transport} from '../enums/api';
 
 interface IListener {
     event: string;
@@ -27,7 +27,7 @@ export const ISocketioManagerService = DI.createInterface<ISocketioManagerServic
 export class SocketioManagerService {
     private readonly sockets = new Map<string, Socket>();
     /** socket.io options per namespace, replayed at each reconnection */
-    private readonly options = new Map<string, Record<string, unknown>>();
+    private readonly options = new Map<string, SocketioOptions>();
     /** namespaces kept connected (removed by disconnect / logout) */
     private readonly wanted = new Set<string>();
     /** push subscriptions per namespace (source of truth, attached again on every new socket) */
@@ -63,7 +63,7 @@ export class SocketioManagerService {
      * socket.io shares the connection by URL: a namespace already open elsewhere gives an ALREADY connected socket,
      * whose `connect` event does not fire again — the promise resolves at once then.
      */
-    public connect(namespace = '/', options?: Record<string, unknown>): Promise<boolean> {
+    public connect(namespace = '/', options?: SocketioOptions): Promise<boolean> {
         if (options !== undefined) {
             this.options.set(namespace, options);
         }

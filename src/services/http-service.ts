@@ -138,7 +138,8 @@ export class HttpService implements ITransport {
     }
 
     /**
-     * An error answered in JSON is read as JSON whatever the expected type (blob, text): its message is kept.
+     * An error answered in JSON — application/json, or a +json type (RFC 6839 §3.1) such as the problem of RFC 9457,
+     * application/problem+json — is read as JSON whatever the expected type (blob, text): its message is kept.
      */
     private parseResponse<T>(response: Response, responseType: string): Promise<IHttpResponse<T>> {
         const headers: Record<string, string> = {};
@@ -146,8 +147,9 @@ export class HttpService implements ITransport {
             headers[key] = value;
         });
 
+        const contentType = (response.headers.get('Content-Type') ?? '').toLowerCase();
         const isJsonError = response.ok === false
-            && (response.headers.get('Content-Type') ?? '').toLowerCase().includes('application/json');
+            && (contentType.includes('application/json') || contentType.includes('+json'));
         let effectiveType: string = responseType;
         if (isJsonError === true) {
             effectiveType = 'json';
