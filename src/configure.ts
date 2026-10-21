@@ -1,7 +1,8 @@
 import { DI, IContainer } from "aurelia";
 import { InterfaceSymbol } from "@aurelia/kernel";
-import {Transport, TransportConfig, TransportEntry, TransportWithConfig} from './enums/api';
-import {ICodec, ITransport} from './interfaces/api';
+import {SocketioOptions, Transport, TransportConfig, TransportEntry, TransportWithConfig} from './enums/api';
+import {CodecEntry, CodecWithConfig, ICodec, IPaginationParams, ITransport} from './interfaces/api';
+import {PaginationParam} from './enums/pagination';
 
 export interface CsrfConfig {
     enabled: boolean;
@@ -18,8 +19,15 @@ export interface ConfigInterface {
      * the first available transport answers. A request can override it with withFallback().
      */
     fallback?: number | null;
-    /** Codecs applied to every request and response, as registerGlobalCodec() */
-    codecs?: ICodec[];
+    /**
+     * Codecs applied to every request and response, as registerGlobalCodec(): a codec as it is, or a codec built by
+     * the container with its configuration (CodecWithConfig), once, at the first request
+     */
+    codecs?: CodecEntry[];
+    /**
+     * The names of the query parameters of the page asked (withPagination); default: page and per-page
+     */
+    pagination?: IPaginationParams;
 }
 
 /** Delay (ms) a request waits for the socket answer when the configuration gives none. */
@@ -44,6 +52,8 @@ export class Configure {
     private _container: IContainer | null = null;
     private _transportInterfaces = new Map<Transport, InterfaceSymbol<ITransport>>();
     private _globalCodecs: ICodec[] = [];
+    /** The codecs of the configuration once built (null until the first request) */
+    private _configCodecs: ICodec[] | null = null;
 
     setContainer(container: IContainer): void {
         this._container = container;
@@ -66,11 +76,16 @@ export class Configure {
     }
 
     /**
-     * The codecs of the configuration (codecs), then the registered ones
+     * The codecs of the configuration (codecs, built by the container the first time), then the registered ones
      */
     getGlobalCodecs(): ICodec[] {
+        if (this._configCodecs === null) {
+            this._configCodecs = (this._config.codecs ?? []).map((entry) => {
+                return this.buildCodec(entry);
+            });
+        }
         return [
-            ...(this._config.codecs ?? []),
+            ...this._configCodecs,
             ...this._globalCodecs,
         ];
     }
@@ -82,6 +97,16 @@ export class Configure {
         return this._config.fallback ?? null;
     }
 
+    /**
+     * The names of the query parameters of the page asked, those of the configuration else the defaults
+     */
+    getPaginationParams(): Required<IPaginationParams> {
+        return {
+            currentPageParam: this._config.pagination?.currentPageParam ?? PaginationParam.CurrentPage,
+            limitParam: this._config.pagination?.limitParam ?? PaginationParam.Limit,
+        };
+    }
+
     getCsrfConfig(): CsrfConfig {
         return this._config.csrf ?? { enabled: true, metaName: 'csrf', headerName: 'X-CSRF-Token' };
     }
@@ -90,11 +115,11 @@ export class Configure {
         return this._config;
     }
 
-    get<T = unknown>(key: string): T {
-        return this._config[key] as T;
+    get<K extends keyof ConfigInterface>(key: K): ConfigInterface[K] {
+        return this._config[key];
     }
 
-    set<T>(key: string, val: T): T {
+    set<K extends keyof ConfigInterface>(key: K, val: ConfigInterface[K]): ConfigInterface[K] {
         this._config[key] = val;
         return val;
     }
@@ -130,9 +155,9 @@ export class Configure {
      * socket.io-client options of a connection opened without options of its own (`socketOptions` of the transport
      * entry), none by default.
      */
-    getSocketOptions(transport: Transport): Record<string, unknown> {
+    getSocketOptions(transport: Transport): SocketioOptions {
         const entry = this.getTransportEntry(transport);
-        let options: Record<string, unknown> = {};
+        let options: SocketioOptions = {};
         if (entry && this.isTransportWithConfig(entry) && entry.socketOptions !== undefined) {
             options = entry.socketOptions;
         }
@@ -153,6 +178,27 @@ export class Configure {
 
     private isTransportWithConfig(entry: TransportEntry): entry is TransportWithConfig {
         return typeof entry === 'object' && 'type' in entry;
+    }
+
+    /**
+     * A codec as it is, or built by the container with its configuration as first argument: the container is active
+     * while it builds, so the constructor of the codec resolves its services by resolve()
+     */
+    private buildCodec(entry: CodecEntry): ICodec {
+        let codec: ICodec;
+        if (this.isCodecWithConfig(entry)) {
+            if (this._container === null) {
+                throw new Error('No container to build the codec');
+            }
+            codec = this._container.invoke(entry.type, [entry.config]);
+        } else {
+            codec = entry;
+        }
+        return codec;
+    }
+
+    private isCodecWithConfig(entry: CodecEntry): entry is CodecWithConfig {
+        return 'type' in entry;
     }
 
     /**

@@ -7,31 +7,79 @@ export interface ITransport {
     execute<T>(ctx: IHttpRequest, responseType?: string): Promise<IHttpResponse<T>>;
 }
 
-export interface IHttpResponse<T = any> {
+export interface IHttpResponse<T = unknown> {
     statusCode: number;
     headers: Record<string, string>;
     body: T;
     pagination?: IPagination;
 }
 
+/**
+ * The pagination of a list, read from its headers (PaginationHeader): one field per header
+ */
 export interface IPagination {
-    page: number;
-    pageCount: number;
-    pageSize: number;
+    limit: number;
+    currentPage: number;
+    totalPages: number;
     totalCount: number;
 }
 
-export interface IHttpRequest<T = any> {
+/**
+ * The values of the path parameters (`:id`): interpolated in the URL, or carried in the socket message
+ */
+export type IPathParams = Record<string, string | number>;
+
+/**
+ * The values of a query string; null and undefined are left out
+ */
+export type IQueryParams = Record<string, string | number | boolean | null | undefined>;
+
+/**
+ * A request: its body is a JSON object, or a FormData (multipart)
+ */
+export interface IHttpRequest<T extends object = object> {
     url: string;
     method: string;
     headers: Record<string, string>;
     data?: T;
-    pathParams?: Record<string, any>;
+    pathParams?: IPathParams;
 }
 
-export interface ICodec<TIn = any, TOut = any> {
+export interface ICodec<TIn extends object = object, TOut = unknown> {
     encode?: (ctx: IHttpRequest<TIn>) => Promise<IHttpRequest<TIn>>;
     decode?: (ctx: IHttpResponse<TOut>) => Promise<IHttpResponse<TOut>>;
+}
+
+/**
+ * A codec built by the container with its configuration: its constructor takes the configuration first, and its
+ * services by resolve() (e.g. `{ type: AuthCodec, config: { storageKey: 'app:access' } }`)
+ */
+export interface CodecWithConfig {
+    type: new (config: never) => ICodec;
+    config: unknown;
+}
+
+export type CodecEntry = ICodec | CodecWithConfig;
+
+/**
+ * One invalid field of a request: a JSON Pointer to it (`#/email`) and what is wrong (RFC 9457 §3, the errors
+ * extension of its example)
+ */
+export interface IProblemError {
+    pointer: string;
+    detail: string;
+}
+
+/**
+ * An error answered as application/problem+json (RFC 9457 §3.1); a validation error adds errors
+ */
+export interface IProblem {
+    type: string;
+    title: string;
+    status: number;
+    detail: string;
+    instance: string;
+    errors?: IProblemError[];
 }
 
 export interface ICacheConfig {
@@ -39,17 +87,28 @@ export interface ICacheConfig {
     storage?: 'memory' | 'session';
 }
 
+/**
+ * The page a request asks (withPagination): sent in its query string, a value left out is not sent
+ */
 export interface IPaginationConfig {
-    pageSize?: number;
-    page?: number;
+    currentPage?: number;
+    limit?: number;
+}
+
+/**
+ * The names of the query parameters of the page asked (the configuration's pagination)
+ */
+export interface IPaginationParams {
+    currentPageParam?: string;
+    limitParam?: string;
 }
 
 export interface IBuiltRequest {
     url: string;
     method: string;
     headers: Record<string, string>;
-    data?: unknown;
-    pathParams?: Record<string, any>;
+    data?: object;
+    pathParams?: IPathParams;
     responseType: 'json' | 'text' | 'blob' | 'arraybuffer' | 'auto';
     transport: Transport | null;
     fallback: number | false | undefined;

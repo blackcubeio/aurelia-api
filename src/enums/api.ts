@@ -1,7 +1,14 @@
+import type {ManagerOptions, SocketOptions} from 'socket.io-client';
+
 export enum Transport {
     Socketio = 'socketio',
     Http = 'http',
 }
+
+/**
+ * The socket.io-client options of a connection
+ */
+export type SocketioOptions = Partial<ManagerOptions & SocketOptions>;
 
 export interface TransportWithConfig {
     type: Transport;
@@ -15,7 +22,7 @@ export interface TransportWithConfig {
      * Socketio only: socket.io-client options of a connection opened without options of its own (by a request,
      * `on()` or `emit()`), e.g. `auth: (cb) => cb({ token })`, called at each handshake so the token is fresh.
      */
-    socketOptions?: Record<string, unknown>;
+    socketOptions?: SocketioOptions;
 }
 
 export type TransportEntry = Transport | TransportWithConfig;

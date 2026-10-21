@@ -1,7 +1,11 @@
 import { IContainer } from 'aurelia';
 import { type ConfigInterface, type CsrfConfig, DEFAULT_SOCKETIO_REQUEST_TIMEOUT, IBleetConfiguration } from './configure';
-import { Transport, type TransportConfig } from './enums/api';
-import type { ICodec, IHttpRequest, IHttpResponse, IPagination, ITransport } from './interfaces/api';
+import { type SocketioOptions, Transport, type TransportConfig } from './enums/api';
+import type { CodecEntry, CodecWithConfig, ICodec, IHttpRequest, IHttpResponse, IPagination, IPathParams, IProblem, IProblemError, IQueryParams, ITransport } from './interfaces/api';
+import { HttpStatus, ResponseHeader } from './enums/http';
+import { PaginationDefault, PaginationHeader, PaginationParam } from './enums/pagination';
+import type { IPaginationConfig, IPaginationParams } from './interfaces/api';
+import { ApiRefusal } from './errors/api-refusal';
 import { IHttpService } from './services/http-service';
 import { IApiService } from './services/api-service';
 import { ISocketioService } from './services/socketio-service';
@@ -11,6 +15,12 @@ import { RequestCodec } from './codecs/request-codec';
 import { CsrfCodec } from './codecs/csrf-codec';
 
 export {
+    ApiRefusal,
+    HttpStatus,
+    ResponseHeader,
+    PaginationDefault,
+    PaginationHeader,
+    PaginationParam,
     Transport,
     AjaxifyCodec,
     RequestCodec,
@@ -28,9 +38,18 @@ export type {
     TransportConfig,
     ITransport,
     ICodec,
+    CodecEntry,
+    CodecWithConfig,
     IHttpRequest,
     IHttpResponse,
     IPagination,
+    IPaginationConfig,
+    IPaginationParams,
+    IPathParams,
+    IQueryParams,
+    IProblem,
+    IProblemError,
+    SocketioOptions,
     CsrfConfig,
     ConfigInterface
 };

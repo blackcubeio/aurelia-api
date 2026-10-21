@@ -7,11 +7,17 @@ import {
     IHttpRequest,
     IHttpResponse,
     IPaginationConfig,
+    IPathParams,
+    IQueryParams,
     ITransport
 } from '../interfaces/api';
 import {IBleetConfiguration} from '../configure';
 import {CsrfCodec} from '../codecs/csrf-codec';
 import {Transport} from '../enums/api';
+import {HttpStatus} from '../enums/http';
+import {PaginationDefault, PaginationHeader} from '../enums/pagination';
+import {ApiRefusal} from '../errors/api-refusal';
+import {extractHeader} from '../helpers/headers';
 
 export interface IApiService extends ApiService {}
 export const IApiService = /*@__PURE__*/DI.createInterface<IApiService>(
@@ -31,7 +37,7 @@ export class ApiService {
         this.logger.trace('constructor');
     }
 
-    public url(path: string, params?: Record<string, any>): ApiRequestBuilder {
+    public url(path: string, params?: IPathParams): ApiRequestBuilder {
         return new ApiRequestBuilder(this, path, params);
     }
 
@@ -45,8 +51,8 @@ export class ApiService {
     }
 
     /**
-     * An error status rejects with the whole response (status, headers, decoded body), as a success resolves; only
-     * the successes go in the cache.
+     * An error status rejects with its ApiRefusal (status, Retry-After, the errors of its problem), as a success
+     * resolves; only the successes go in the cache.
      */
     public execute<T>(request: IBuiltRequest): Promise<IHttpResponse<T>> {
         this.logger.trace('execute', request.method, request.url);
@@ -61,14 +67,11 @@ export class ApiService {
             pathParams: request.pathParams
         };
 
-        const csrfConfig = this.config.getCsrfConfig();
         const globalCodecs = this.config.getGlobalCodecs();
-        const allInputCodecs: ICodec[] = [];
-        if (csrfConfig.enabled) {
-            allInputCodecs.push(CsrfCodec.fromConfig(csrfConfig));
-        }
-        allInputCodecs.push(...globalCodecs);
-        allInputCodecs.push(...request.inputCodecs);
+        const allInputCodecs: ICodec[] = [
+            ...this.buildInputCodecs(globalCodecs),
+            ...request.inputCodecs,
+        ];
         const allOutputCodecs: ICodec[] = [
             ...globalCodecs,
             ...request.outputCodecs,
@@ -91,15 +94,16 @@ export class ApiService {
             const fallback = request.fallback === undefined ? this.config.getFallback() : (request.fallback === false ? null : request.fallback);
             return this.executeWithFallback<T>(ctx, request.responseType, request.transport, fallback)
                 .then((response) => {
-                    return allOutputCodecs.reduce(
-                        (promise, codec) => codec.decode ? promise.then((r) => codec.decode!(r)) : promise,
-                        Promise.resolve(response)
+                    // A codec rewrites the body it receives; the request declared the T the chain ends with
+                    return allOutputCodecs.reduce<Promise<IHttpResponse<T>>>(
+                        (promise, codec) => codec.decode ? promise.then((r) => codec.decode!(r) as Promise<IHttpResponse<T>>) : promise,
+                        Promise.resolve(this.decodePagination(response))
                     );
                 })
                 .then((response) => {
                     let result: Promise<IHttpResponse<T>> = Promise.resolve(response);
-                    if (response.statusCode >= 400) {
-                        result = Promise.reject(response);
+                    if (response.statusCode >= HttpStatus.BadRequest) {
+                        result = Promise.reject(ApiRefusal.convertResponse(response));
                     } else if (request.cache) {
                         this.storeInCache(request, ctx, response);
                     }
@@ -161,7 +165,71 @@ export class ApiService {
         });
     }
 
-    private validateParams(url: string, pathParams?: Record<string, any>, data?: unknown): void {
+    /**
+     * The headers the input codecs of every request (CSRF, global codecs) put on a request: for a request that does
+     * not go through the ApiService (an upload by Resumable.js), so that it carries the same headers (Authorization…)
+     */
+    public encodeHeaders(): Promise<Record<string, string>> {
+        const initialCtx: IHttpRequest = {
+            url: '',
+            method: 'POST',
+            headers: {},
+        };
+        return this.buildInputCodecs(this.config.getGlobalCodecs())
+            .reduce((promise, codec) => {
+                return codec.encode ? promise.then((ctx) => { return codec.encode!(ctx); }) : promise;
+            }, Promise.resolve(initialCtx))
+            .then((ctx) => {
+                return ctx.headers;
+            });
+    }
+
+    /**
+     * The query parameters of the page asked, under the names of the configuration (pagination)
+     */
+    public convertPagination(pagination: IPaginationConfig): IQueryParams {
+        const params = this.config.getPaginationParams();
+        return {
+            [params.currentPageParam]: pagination.currentPage,
+            [params.limitParam]: pagination.limit,
+        };
+    }
+
+    /**
+     * The input codecs of every request: the CSRF codec when it is enabled, then the global codecs
+     */
+    private buildInputCodecs(globalCodecs: ICodec[]): ICodec[] {
+        const csrfConfig = this.config.getCsrfConfig();
+        const codecs: ICodec[] = [];
+        if (csrfConfig.enabled) {
+            codecs.push(CsrfCodec.fromConfig(csrfConfig));
+        }
+        codecs.push(...globalCodecs);
+        return codecs;
+    }
+
+    /**
+     * The pagination of a list read from its headers (PaginationHeader, whatever their case: the socket keeps the
+     * server's), the same on both transports; a response without X-Pagination-Total-Count is left as it is
+     */
+    private decodePagination<T>(response: IHttpResponse<T>): IHttpResponse<T> {
+        const totalCount = extractHeader(response.headers, PaginationHeader.TotalCount);
+        let decoded = response;
+        if (totalCount !== undefined) {
+            decoded = {
+                ...response,
+                pagination: {
+                    limit: Number(extractHeader(response.headers, PaginationHeader.Limit) ?? (Array.isArray(response.body) ? response.body.length : 0)),
+                    currentPage: Number(extractHeader(response.headers, PaginationHeader.CurrentPage) ?? PaginationDefault.CurrentPage),
+                    totalPages: Number(extractHeader(response.headers, PaginationHeader.TotalPages) ?? PaginationDefault.TotalPages),
+                    totalCount: Number(totalCount),
+                },
+            };
+        }
+        return decoded;
+    }
+
+    private validateParams(url: string, pathParams?: IPathParams, data?: object): void {
         const matches = url.match(ApiService.PARAM_PATTERN) ?? [];
         for (const match of matches) {
             const paramName = match.slice(1);
@@ -178,7 +246,7 @@ export class ApiService {
             request.method,
             ctx.url,
             JSON.stringify(ctx.data ?? {}),
-            request.pagination?.page ?? 0
+            request.pagination?.currentPage ?? 0
         ];
         return 'api-cache:' + btoa(parts.join('|')).slice(0, 24);
     }
@@ -234,9 +302,9 @@ export class ApiService {
 export class ApiRequestBuilder {
     private _url: string;
     private _method: string = 'GET';
-    private _data: unknown;
-    private _pathParams: Record<string, any> | undefined;
-    private _queryString: Record<string, any> = {};
+    private _data: object | undefined;
+    private _pathParams: IPathParams | undefined;
+    private _queryString: IQueryParams = {};
     private _headers: Record<string, string> = {};
     private _inputCodecs: ICodec[] = [];
     private _outputCodecs: ICodec[] = [];
@@ -251,18 +319,18 @@ export class ApiRequestBuilder {
     constructor(
         private api: ApiService,
         path: string,
-        pathParams?: Record<string, any>
+        pathParams?: IPathParams
     ) {
         this._url = path;
         this._pathParams = pathParams;
     }
 
-    public queryString(params: Record<string, any>): this {
+    public queryString(params: IQueryParams): this {
         this._queryString = {...this._queryString, ...params};
         return this;
     }
 
-    public fromJson<T>(data?: T): this {
+    public fromJson<T extends object>(data?: T): this {
         this._contentType = 'application/json';
         if (data !== undefined) {
             this._data = data;
@@ -270,7 +338,7 @@ export class ApiRequestBuilder {
         return this;
     }
 
-    public fromForm<T>(data?: T): this {
+    public fromForm<T extends object>(data?: T): this {
         this._contentType = 'application/x-www-form-urlencoded';
         if (data !== undefined) {
             this._data = data;
@@ -326,8 +394,12 @@ export class ApiRequestBuilder {
         return this;
     }
 
+    /**
+     * The page asked: its parameters join the query string, under the names of the configuration (pagination); the
+     * pagination of the response is read from its headers (IHttpResponse.pagination)
+     */
     public withPagination(config?: IPaginationConfig): this {
-        this._pagination = {pageSize: 20, ...config};
+        this._pagination = {...config};
         return this;
     }
 
@@ -385,8 +457,11 @@ export class ApiRequestBuilder {
     }
 
     private build(): IBuiltRequest {
+        const query: IQueryParams = this._pagination === null
+            ? this._queryString
+            : {...this._queryString, ...this.api.convertPagination(this._pagination)};
         return {
-            url: this.appendQueryString(this._url),
+            url: this.appendQueryString(this._url, query),
             method: this._method,
             headers: {
                 'Content-Type': this._contentType,
@@ -405,13 +480,13 @@ export class ApiRequestBuilder {
         };
     }
 
-    private appendQueryString(url: string): string {
-        if (Object.keys(this._queryString).length === 0) {
+    private appendQueryString(url: string, query: IQueryParams): string {
+        if (Object.keys(query).length === 0) {
             return url;
         }
 
         const params = new URLSearchParams();
-        for (const [key, value] of Object.entries(this._queryString)) {
+        for (const [key, value] of Object.entries(query)) {
             if (value !== undefined && value !== null) {
                 params.append(key, String(value));
             }

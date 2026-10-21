@@ -1,6 +1,6 @@
 import {DI, ILogger, resolve} from 'aurelia';
 import {IHttpRequest, IHttpResponse, ITransport} from '../interfaces/api';
-import {Transport} from '../enums/api';
+import {SocketioOptions, Transport} from '../enums/api';
 import {ISocketioManagerService} from './socketio-manager-service';
 
 export interface ISocketioService extends SocketioService {}
@@ -76,7 +76,7 @@ export class SocketioService implements ITransport {
      * The options are the socket.io-client ones (`auth` as a function for a fresh token at each handshake); the
      * manager keeps them and replays them at each reconnection. Never rejects: the backoff takes over.
      */
-    public connect(namespace: string = '/', options?: Record<string, unknown>): Promise<void> {
+    public connect(namespace: string = '/', options?: SocketioOptions): Promise<void> {
         this.namespace = namespace;
         return this.manager.connect(namespace, options).then(() => undefined);
     }
