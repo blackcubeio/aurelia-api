@@ -1,6 +1,6 @@
 {
     "name": "@blackcube/aurelia-api",
-    "version": "1.0.0-rc2",
+    "version": "1.0.0-rc3",
     "description": "Blackcube Aurelia 2 API layer: request builder, codecs, HTTP and Socket.io transports",
     "author": "Philippe Gaultier <philippe@blackcube.io>",
     "license": "BSD-3-Clause",
