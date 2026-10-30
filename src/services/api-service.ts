@@ -113,6 +113,38 @@ export class ApiService {
     }
 
     /**
+     * A fresh access token from the refresh endpoint (`auth.refreshUrl`): a POST on the HTTP transport (its credentials
+     * carry the refresh cookie), run OUTSIDE the global codecs — so an AuthReconnectCodec does not refresh its own
+     * refresh. The caller keeps it (the storage is the application's, not the api's). Rejects when no refresh URL is
+     * configured, no HTTP transport is available, or the endpoint refuses (its ApiRefusal).
+     */
+    public refreshToken(): Promise<string> {
+        const refreshUrl = this.config.getRefreshUrl();
+        const http = this.config.getTransport(Transport.Http);
+        let result: Promise<string>;
+
+        if (refreshUrl === null) {
+            result = Promise.reject(new Error('refreshToken: no auth.refreshUrl configured'));
+        } else if (http === null) {
+            result = Promise.reject(new Error('refreshToken: no HTTP transport available'));
+        } else {
+            const ctx: IHttpRequest = {
+                url: refreshUrl,
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            };
+            result = http.execute<{ token: string }>(http.prepareRequest(ctx), 'json')
+                .then((response) => {
+                    return response.statusCode >= HttpStatus.BadRequest
+                        ? Promise.reject(ApiRefusal.convertResponse(response))
+                        : response.body.token;
+                });
+        }
+
+        return result;
+    }
+
+    /**
      * The first available transport answers (a request bound with withTransport only uses that one). With a
      * fallback delay, a transport that fails or does not answer within it hands the request over to the next one,
      * which replays it; without fallback (null), its failure rejects the request.

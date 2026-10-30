@@ -43,6 +43,12 @@ export interface IHttpRequest<T extends object = object> {
     headers: Record<string, string>;
     data?: T;
     pathParams?: IPathParams;
+    /**
+     * Fields merged into the socket message only — the HTTP transport ignores them. For a codec that must carry
+     * something through the socket channel without putting it in the body, e.g. a freshly refreshed bearer token a
+     * long-lived socket presents so it stops sending an expired one (AuthReconnectCodec, __bearerToken).
+     */
+    socketExtra?: Record<string, unknown>;
 }
 
 export interface ICodec<TIn extends object = object, TOut = unknown> {

@@ -1,5 +1,5 @@
 import { IContainer } from 'aurelia';
-import { type ConfigInterface, type CsrfConfig, DEFAULT_SOCKETIO_REQUEST_TIMEOUT, IBleetConfiguration } from './configure';
+import { type AuthConfig, type ConfigInterface, type CsrfConfig, DEFAULT_SOCKETIO_REQUEST_TIMEOUT, IBleetConfiguration } from './configure';
 import { type SocketioOptions, Transport, type TransportConfig } from './enums/api';
 import type { CodecEntry, CodecWithConfig, ICodec, IHttpRequest, IHttpResponse, IPagination, IPathParams, IProblem, IProblemError, IQueryParams, ITransport } from './interfaces/api';
 import { HttpStatus, ResponseHeader } from './enums/http';
@@ -13,6 +13,7 @@ import { ISocketioManagerService } from './services/socketio-manager-service';
 import { AjaxifyCodec } from './codecs/ajaxify-codec';
 import { RequestCodec } from './codecs/request-codec';
 import { CsrfCodec } from './codecs/csrf-codec';
+import { AuthReconnectCodec, type IAuthReconnectConfig } from './codecs/auth-reconnect-codec';
 
 export {
     ApiRefusal,
@@ -25,6 +26,7 @@ export {
     AjaxifyCodec,
     RequestCodec,
     CsrfCodec,
+    AuthReconnectCodec,
     DEFAULT_SOCKETIO_REQUEST_TIMEOUT,
     IBleetConfiguration,
     IHttpService,
@@ -51,6 +53,8 @@ export type {
     IProblemError,
     SocketioOptions,
     CsrfConfig,
+    AuthConfig,
+    IAuthReconnectConfig,
     ConfigInterface
 };
 

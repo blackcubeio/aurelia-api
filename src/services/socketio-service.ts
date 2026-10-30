@@ -52,10 +52,12 @@ export class SocketioService implements ITransport {
             ? Object.fromEntries(new URLSearchParams(qs))
             : {};
         const body = ctx.data instanceof FormData ? this.flatten(ctx.data) : (ctx.data ?? {});
+        // socketExtra travels in the message (the HTTP transport ignores it): a codec reaches the socket channel
+        // without touching the body — e.g. AuthReconnectCodec's freshly refreshed __bearerToken.
         return {
             ...ctx,
             url: path,
-            data: {...ctx.pathParams, ...query, ...body}
+            data: {...ctx.pathParams, ...query, ...body, ...ctx.socketExtra}
         };
     }
 
