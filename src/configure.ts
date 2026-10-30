@@ -10,6 +10,11 @@ export interface CsrfConfig {
     headerName: string;
 }
 
+export interface AuthConfig {
+    /** Where the access token is refreshed — `refreshToken()` posts there (HTTP transport, the refresh cookie). */
+    refreshUrl: string;
+}
+
 export interface ConfigInterface {
     transports?: TransportConfig;
     baseUrl?: string;
@@ -28,6 +33,10 @@ export interface ConfigInterface {
      * The names of the query parameters of the page asked (withPagination); default: page and per-page
      */
     pagination?: IPaginationParams;
+    /**
+     * Auth: where the access token is refreshed (`refreshToken()`, `AuthReconnectCodec`); none by default.
+     */
+    auth?: AuthConfig;
 }
 
 /** Delay (ms) a request waits for the socket answer when the configuration gives none. */
@@ -95,6 +104,13 @@ export class Configure {
      */
     getFallback(): number | null {
         return this._config.fallback ?? null;
+    }
+
+    /**
+     * Where the access token is refreshed (`auth.refreshUrl`), null when the application configured none.
+     */
+    getRefreshUrl(): string | null {
+        return this._config.auth?.refreshUrl ?? null;
     }
 
     /**
