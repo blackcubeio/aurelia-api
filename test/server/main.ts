@@ -234,6 +234,21 @@ class EchoController {
             xCsrfToken: request.headers['x-csrf-token'] ?? null,
         };
     }
+
+    /** The URL as the browser sent it, its query string undecoded: what a PHP application parses. */
+    @Get('url')
+    url(@Req() request: { originalUrl: string }): unknown {
+        return { url: request.originalUrl };
+    }
+
+    /** The body as the browser sent it, before any parser: the bytes a PHP application decodes. */
+    @Post('raw')
+    raw(@Req() request: { rawBody?: Buffer; headers: Record<string, string | undefined> }): unknown {
+        return {
+            contentType: request.headers['content-type'] ?? null,
+            raw: request.rawBody?.toString('utf8') ?? null,
+        };
+    }
 }
 
 /** The gateway of the application: admitted by the bearer of the handshake, served by the bridge. */
@@ -285,7 +300,7 @@ class TestModule {
 /** The application on a free port; the browser of the tests is on another origin: CORS with credentials, the
  * pagination headers exposed. */
 function start(): Promise<void> {
-    return NestFactory.create(TestModule, { logger: false }).then((app) => {
+    return NestFactory.create(TestModule, { logger: false, rawBody: true }).then((app) => {
         app.setGlobalPrefix('api');
         app.enableCors({
             origin: true,

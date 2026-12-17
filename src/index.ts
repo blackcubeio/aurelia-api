@@ -1,7 +1,7 @@
 import { IContainer } from 'aurelia';
 import { type AuthConfig, type ConfigInterface, type CsrfConfig, DEFAULT_SOCKETIO_REQUEST_TIMEOUT, IBleetConfiguration } from './configure';
 import { type SocketioOptions, Transport, type TransportConfig } from './enums/api';
-import type { CodecEntry, CodecWithConfig, ICodec, IHttpRequest, IHttpResponse, IPagination, IPathParams, IProblem, IProblemError, IQueryParams, ITransport } from './interfaces/api';
+import type { CodecEntry, CodecWithConfig, ICodec, IHttpRequest, IHttpResponse, IPagination, IPathParams, IProblem, IProblemError, IQueryParams, IQueryValue, ITransport } from './interfaces/api';
 import { HttpStatus, ResponseHeader } from './enums/http';
 import { PaginationDefault, PaginationHeader, PaginationParam } from './enums/pagination';
 import type { IPaginationConfig, IPaginationParams } from './interfaces/api';
@@ -51,6 +51,7 @@ export type {
     IPaginationParams,
     IPathParams,
     IQueryParams,
+    IQueryValue,
     IProblem,
     IProblemError,
     SocketioOptions,

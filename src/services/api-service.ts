@@ -86,7 +86,8 @@ export class ApiService {
             method: request.method,
             headers: request.headers,
             data: request.data,
-            pathParams: request.pathParams
+            pathParams: request.pathParams,
+            query: request.query
         };
 
         const globalCodecs = this.config.getGlobalCodecs();
@@ -325,14 +326,15 @@ export class ApiService {
     }
 
     /**
-     * The base of a request in the cache: the SHA-256 of its method, its URL (query string included), its data, its
-     * page and the type of answer it reads — no two requests on one base. null outside a secure context: the request
+     * The base of a request in the cache: the SHA-256 of its method, its URL, its query string, its data, its page and
+     * the type of answer it reads — no two requests on one base. null outside a secure context: the request
      * is then neither read from nor put in the cache.
      */
     private genCacheBase(request: IBuiltRequest, ctx: IHttpRequest): Promise<string | null> {
         return this.hashOf([
             request.method,
             ctx.url,
+            JSON.stringify(ctx.query ?? {}),
             JSON.stringify(ctx.data ?? {}),
             request.pagination?.currentPage ?? 0,
             request.responseType,
@@ -640,7 +642,8 @@ export class ApiRequestBuilder {
             ? this._queryString
             : {...this._queryString, ...this.api.convertPagination(this._pagination)};
         return {
-            url: this.appendQueryString(this._url, query),
+            url: this._url,
+            query,
             method: this._method,
             headers: {
                 'Content-Type': this._contentType,
@@ -657,25 +660,5 @@ export class ApiRequestBuilder {
             pagination: this._pagination,
             cache: this._cache
         };
-    }
-
-    private appendQueryString(url: string, query: IQueryParams): string {
-        if (Object.keys(query).length === 0) {
-            return url;
-        }
-
-        const params = new URLSearchParams();
-        for (const [key, value] of Object.entries(query)) {
-            if (value !== undefined && value !== null) {
-                params.append(key, String(value));
-            }
-        }
-
-        const qs = params.toString();
-        if (!qs) {
-            return url;
-        }
-
-        return url.includes('?') ? `${url}&${qs}` : `${url}?${qs}`;
     }
 }

@@ -238,6 +238,116 @@ describe('the codecs on an HTTP request', () => {
     });
 });
 
+/**
+ * A QUERY STRING for a PHP application, in the form of the form body: `ids[]=1`, `filter[status]=open`, a value as the
+ * application gave it (`true` stays `true`), null left out. The socket gets the fields a server reads from it — text, lists, objects —, as REST gives them.
+ */
+describe('a query string, for PHP', () => {
+    const query = { ids: [1, 2], active: true, none: null };
+
+    beforeEach(() => {
+        return login(3600);
+    });
+
+    it('writes the query and the data of a GET in the URL, in PHP form', () => {
+        return overHttp()
+            .then((api) => {
+                return api.url('/echo/url').queryString(query).fromJson({ filter: { status: 'open' } }).get<{ url: string }>();
+            })
+            .then((response) => {
+                expect(response.body.url).toBe('/api/echo/url?ids%5B%5D=1&ids%5B%5D=2&active=true&filter%5Bstatus%5D=open');
+            });
+    });
+
+    it('carries on the socket the fields a server reads from that query', () => {
+        return overSocket()
+            .then((api) => {
+                return api.url('/items/:id', { id: 'a' }).queryString(query).get();
+            })
+            .then((response) => {
+                expect(response.body).toEqual({ id: 'a', query: { ids: ['1', '2'], active: 'true' } });
+            });
+    });
+
+    it('keeps two queries of one URL apart in the cache', () => {
+        return overHttp()
+            .then((api) => {
+                return api.url('/items/:id', { id: 'a' }).queryString({ q: 'x' }).withCache({ ttl: 60 }).get()
+                    .then(() => {
+                        return api.url('/items/:id', { id: 'a' }).queryString({ q: 'y' }).withCache({ ttl: 60 }).get();
+                    });
+            })
+            .then((response) => {
+                expect(response.body).toEqual({ id: 'a', query: { q: 'y' } });
+            });
+    });
+});
+
+/**
+ * A FORM BODY (fromForm) for a PHP application, in the form PHP applications use: `tags[]=a` for a list of values, the
+ * indexes kept for a list of objects or of lists (with `[]`, PHP would open a new element at each field). The
+ * references were captured with PHP 8.2: `parse_str()` of the expected body.
+ */
+describe('a form body (fromForm), for PHP', () => {
+    const form = {
+        name: 'Jean Dupont',
+        size: 2,
+        price: 9.5,
+        active: true,
+        archived: false,
+        note: null,
+        tags: ['a', 'b'],
+        matrix: [[1, 2], [3]],
+        empty: [],
+        address: { city: 'Lyon', zip: '69001' },
+        lines: [{ sku: 'x', qty: 1 }, { sku: 'y', qty: 2 }],
+        label: 'é & = ? +',
+    };
+
+    beforeEach(() => {
+        return login(3600);
+    });
+
+    it('sends tags[]= for a list of values, the indexes for a list of objects or lists', () => {
+        return overHttp()
+            .then((api) => {
+                return api.url('/echo/raw').fromForm(form).post<{ contentType: string; raw: string }>();
+            })
+            .then((response) => {
+                expect(response.body.contentType).toBe('application/x-www-form-urlencoded');
+                expect(response.body.raw).toBe(
+                    'name=Jean+Dupont&size=2&price=9.5&active=true&archived=false&tags%5B%5D=a&tags%5B%5D=b'
+                    + '&matrix%5B0%5D%5B%5D=1&matrix%5B0%5D%5B%5D=2&matrix%5B1%5D%5B%5D=3'
+                    + '&address%5Bcity%5D=Lyon&address%5Bzip%5D=69001&lines%5B0%5D%5Bsku%5D=x&lines%5B0%5D%5Bqty%5D=1'
+                    + '&lines%5B1%5D%5Bsku%5D=y&lines%5B1%5D%5Bqty%5D=2&label=%C3%A9+%26+%3D+%3F+%2B',
+                );
+            });
+    });
+
+    it('is read back as parse_str() reads it', () => {
+        return overHttp()
+            .then((api) => {
+                return api.url('/items').fromForm(form).post();
+            })
+            .then((response) => {
+                expect(response.body).toEqual({
+                    body: {
+                        name: 'Jean Dupont',
+                        size: '2',
+                        price: '9.5',
+                        active: 'true',
+                        archived: 'false',
+                        tags: ['a', 'b'],
+                        matrix: [['1', '2'], ['3']],
+                        address: { city: 'Lyon', zip: '69001' },
+                        lines: [{ sku: 'x', qty: '1' }, { sku: 'y', qty: '2' }],
+                        label: 'é & = ? +',
+                    },
+                });
+            });
+    });
+});
+
 describe('the cache', () => {
     let api: IApiService;
 

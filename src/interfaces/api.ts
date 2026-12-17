@@ -30,9 +30,15 @@ export interface IPagination {
 export type IPathParams = Record<string, string | number>;
 
 /**
- * The values of a query string; null and undefined are left out
+ * A value of a query string: a list or an object is written in PHP form (`ids[]=1`, `filter[status]=open`), any other
+ * value as its text (`true` stays `true`); null and undefined are left out
  */
-export type IQueryParams = Record<string, string | number | boolean | null | undefined>;
+export type IQueryValue = string | number | boolean | Date | null | undefined | IQueryValue[] | { [name: string]: IQueryValue };
+
+/**
+ * The values of a query string
+ */
+export type IQueryParams = Record<string, IQueryValue>;
 
 /**
  * A request: its body is a JSON object, or a FormData (multipart)
@@ -43,6 +49,11 @@ export interface IHttpRequest<T extends object = object> {
     headers: Record<string, string>;
     data?: T;
     pathParams?: IPathParams;
+    /**
+     * The query string, kept as an object until the transport: HTTP writes it in the URL in PHP form, the socket
+     * merges into its message the fields a server reads from it. A codec reads and changes it here, not in the URL.
+     */
+    query?: IQueryParams;
     /**
      * Fields merged into the socket message only — the HTTP transport ignores them. For a codec that must carry
      * something through the socket channel without putting it in the body, e.g. a freshly refreshed bearer token a
@@ -115,6 +126,7 @@ export interface IBuiltRequest {
     headers: Record<string, string>;
     data?: object;
     pathParams?: IPathParams;
+    query: IQueryParams;
     responseType: 'json' | 'text' | 'blob' | 'arraybuffer' | 'auto';
     transport: Transport | null;
     fallback: number | false | undefined;
