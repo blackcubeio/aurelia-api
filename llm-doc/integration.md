@@ -44,15 +44,25 @@ Aurelia.register(ApiConfiguration.customize((config) => {
 | Script (`package.json`) | Does |
 |---|---|
 | `npm run build` | `rimraf ./dist`, `vite build` (library mode, Aurelia plugin; `aurelia`, `@aurelia/*`, `socket.io-client` external), `tsc --emitDeclarationOnly` → `dist/index.es.js`, `dist/types/` |
-| `npm test` | Vitest in Chromium (Playwright), against `test/server` |
+| `npm test` | Vitest in Chromium (Playwright), against `test/server` (NestJS), `test/server-rust`, `test/server-php`; needs `cargo` and `php` |
 
 ## Tests
 
 - `test/api.spec.ts`, run in a real Chromium (`vitest.config.mts`, `@vitest/browser-playwright`, `playwright` pinned to
   1.64.0 — the Chromium revision installed): real Fetch, cookies, `sessionStorage`, `crypto.subtle`,
   `socket.io-client`. No mock.
-- `test/global-setup.ts` compiles `test/server` (`tsc`, decorator metadata) to `.tmp/test-server`, starts it in its
-  own process, provides its origin (`inject('server')`), stops it after the tests.
-- `test/server/main.ts`: NestJS 12 + `@blackcube/nestjs-socketio-rest` (installed from the local repository, copied —
-  `.npmrc` `install-links=true` — so one `@nestjs/core`), CORS with credentials and exposed pagination and `Vary`.
-- On 2026-12-17: 32 passed.
+- `test/global-setup.ts` starts three servers, each in its own process, provides their origins (`inject('servers')`),
+  stops them after the tests:
+  - `test/server/main.ts`, compiled by `tsc` (decorator metadata) to `.tmp/test-server`: NestJS 12 +
+    `@blackcube/nestjs-socketio-rest` (installed from the local repository, copied — `.npmrc` `install-links=true` — so
+    one `@nestjs/core`);
+  - `test/server-rust/src/main.rs`, built by `cargo` to `.tmp/rust-target`: axum 0.8 + `axum-socketio-rest` (the local
+    repository, `path = "../../../../rust/axum-socketio-rest"`);
+  - `test/server-php/router.php`, under `php -S`: plain PHP, HTTP only, the query and the form bodies read by `$_GET` and
+    `$_POST`, its state in `.tmp/php-server-state.json`.
+
+  The same routes on the three, CORS with credentials and exposed pagination and `Vary`.
+- The tests run once per server (`describe.each`): the socket tests on NestJS and Rust only, the PHP decoding of a
+  form body on PHP only.
+- On 2026-12-17: 84 passed (30 NestJS, 30 Rust, 23 PHP, 1 without server), 5 skipped (the tests a server has no
+  transport or parser for).

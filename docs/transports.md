@@ -43,7 +43,7 @@ resolve(ISocketioService).connect('/app');   // the namespace; options: those of
 | | |
 |---|---|
 | Available | when the socket of its namespace is connected or connecting; before `connect()`, never — the next transport answers |
-| A request | `emit('<verb>:<path template>', message, ack)`: `get:/items/:id`, the message `{ ...path parameters, ...query, ...body, ...socketExtra }`, the query as a server reads it from a query string (text, lists, objects) |
+| A request | `emit('<verb>:<path template>', message, ack)`: `get:/items/:id`, the message `{ ...path parameters, ...query, ...body, ...socketExtra }`, each value of the query as its text, as a query string gives it (a list or an object: see [the protocol](protocol.md)) |
 | Its answer | the ack, `{ statusCode, headers, body }`, read as an HTTP answer (pagination, refusal, codecs) |
 | No ack within `requestTimeout` | rejected: `WS request timeout (<channel>)` |
 | A connection that failed | rejected: `Socket unavailable` |

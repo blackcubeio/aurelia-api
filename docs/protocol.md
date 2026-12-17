@@ -9,11 +9,14 @@ What the client sends and what it expects back. `@blackcube/nestjs-socketio-rest
 |---|---|
 | Handshake | `auth: { token }`: the access token, read by the server to admit the socket |
 | Channel | `<verb>:<path>`, the verb in lowercase, the path template without the prefix of the server: `get:/items/:id`, `post:/items` |
-| Message | one object: the path parameters, the query (as a server reads it from a query string: text, lists, objects), the body, and `__bearerToken` right after a refresh |
+| Message | one object: the path parameters, the query (each value as its text, as a query string gives it), the body, and `__bearerToken` right after a refresh |
 | Ack | `{ statusCode, headers, body }`: the answer REST would have given |
 | `__bearerToken` | a refreshed access token (`AuthReconnectCodec`): the server checks it and adopts it for the socket before serving the message |
 
 The server takes the path parameters out of the message; the rest is the query of a GET, the body of the other verbs.
+
+A list or an object in the query is the form of PHP, written for HTTP (PHP has no socket): on the socket, NestJS
+receives it as it is, axum as its JSON text. Keep the query of a socket request to scalars.
 
 ## HTTP
 

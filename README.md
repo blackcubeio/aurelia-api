@@ -86,7 +86,8 @@ The bearer codec and the token store are the application's. See [docs/codecs.md]
 
 ## Tests
 
-`npm test`: Vitest in Chromium (Playwright) against a real NestJS server (`test/server`), on both transports.
+`npm test`: Vitest in Chromium (Playwright) against three real servers — NestJS (`test/server`) and Rust
+(`test/server-rust`) on both transports, PHP (`test/server-php`) on HTTP. Needs `cargo` and `php`.
 
 ## License
 

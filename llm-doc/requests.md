@@ -39,7 +39,7 @@ field; neither → rejected before sending.
 |---|---|---|
 | `:name` | `encodeURIComponent` into the URL; a body value is removed from the body | stays in the message; the server extracts it |
 | unused params | added to the body unless the body has the field | merged into the message, body wins |
-| `ctx.query` | `encodeForm()` in the URL: `a[]=` for a list of values, `a[0][k]=` for a list of objects or lists, `a[k]=`, scalars `String(value)` (`true` → `true`, no conversion), null/undefined/`[]` dropped (`src/helpers/form.ts`) | `formFields()` merged into the message: text, lists, objects — what a server reads from the query string |
+| `ctx.query` | `encodeForm()` in the URL: `a[]=` for a list of values, `a[0][k]=` for a list of objects or lists, `a[k]=`, scalars `String(value)` (`true` → `true`, no conversion), null/undefined/`[]` dropped (`src/helpers/form.ts`) | `formFields()` merged into the message: each value as text; a list or an object reaches NestJS as is, axum-socketio-rest as JSON text — scalars on the socket |
 | query written in the URL by the application (`/items?x=1`) | kept | removed from the URL, merged into the message (flat) |
 | GET data | joins `ctx.query` in the URL, a data field wins (`src/services/http-service.ts:111-115`) | message |
 | body | POST/PUT/PATCH/DELETE: `JSON.stringify`, empty object → no body; `FormData` → multipart | message |

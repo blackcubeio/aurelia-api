@@ -10,7 +10,7 @@ What the client sends and expects. Served by `@blackcube/nestjs-socketio-rest` (
 | URL | `getBaseUrl(Socketio) + namespace` (`src/services/socketio-manager-service.ts:83`) |
 | Handshake | `auth` of the socket options; with the bridges: `{ token }` → `admit` |
 | Channel | `<verb>:<path template>`, verb lowercase, no server prefix: `get:/items/:id` (`src/services/socketio-service.ts:100`) |
-| Message | `{ ...pathParams, ...query, ...body, ...socketExtra }`, the query as a server reads a query string (text, lists, objects); the bridge takes `:name` out, the rest is the query of a GET, the body of the other verbs |
+| Message | `{ ...pathParams, ...query, ...body, ...socketExtra }`, each query value as its text (a list or an object, PHP form: NestJS gets it as is, axum-socketio-rest as its JSON text — keep to scalars on the socket); the bridge takes `:name` out, the rest is the query of a GET, the body of the other verbs |
 | `socketExtra.__bearerToken` | set by `AuthReconnectCodec` after a refresh; the bridge verifies and adopts it before serving, then removes it |
 | Ack | `{ statusCode, headers, body }` → treated as an HTTP answer |
 
@@ -39,8 +39,9 @@ Cross-origin: the server's CORS must expose `X-Pagination-*` and `Vary` (else th
 credentials with an explicit origin (cookie). Socket acks carry the route's headers, no CORS involved.
 
 `Vary` is set by the application's routes (`Vary: Authorization`, `Vary: Accept-Language`); neither the client nor the
-bridges add one. Note: the CORS middleware of NestJS answers `Vary: Origin` on every route — harmless (`origin` is not a
-request header the codecs see: one variant).
+bridges add one. Note: the CORS adds its own names — `Vary: Origin` (NestJS), `Vary: origin,
+access-control-request-method, access-control-request-headers` (tower-http `CorsLayer`, in a second `Vary` header) —
+harmless: not request headers the codecs see, one variant.
 
 ## Refusal body
 
@@ -49,6 +50,12 @@ RFC 9457 problem: `{ type, title, status, detail, instance, errors?: [{ pointer:
 
 ## Tested against
 
-`test/server/main.ts`: a NestJS 12 application with `@blackcube/nestjs-socketio-rest`, its routes on REST and on the
-namespace `/test`, `SocketIOBearerGuard` as `APP_GUARD`, JWT-shaped access tokens with `exp`, the refresh cookie.
-The same requests are run on both transports and must give the same answers.
+Three servers with the same routes, JWT-shaped access tokens with `exp`, the refresh cookie:
+
+- `test/server/main.ts`: NestJS 12 with `@blackcube/nestjs-socketio-rest`, its routes on REST and on the namespace
+  `/test`, `SocketIOBearerGuard` as `APP_GUARD`;
+- `test/server-rust/src/main.rs`: axum 0.8 with `axum-socketio-rest`, its routes on REST and on the namespace `/test`,
+  `bearer_guard` as route layer;
+- `test/server-php/router.php`: plain PHP under `php -S`, REST only.
+
+On NestJS and Rust, the same requests are run on both transports and must give the same answers.
