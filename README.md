@@ -81,8 +81,8 @@ The bearer codec and the token store are the application's. See [docs/codecs.md]
 
 | Package | |
 |---|---|
-| [`@blackcube/nestjs-socketio-rest`](https://www.npmjs.com/package/@blackcube/nestjs-socketio-rest) | NestJS: the REST routes served on Socket.IO, the bearer, the refresh cookie |
-| [`axum-socketio-rest`](https://crates.io/crates/axum-socketio-rest) | the same for axum |
+| [`@blackcube/nestjs-socketio-rest`](https://www.npmjs.com/package/@blackcube/nestjs-socketio-rest) ([GitHub](https://github.com/blackcubeio/nestjs-socketio-rest)) | NestJS: the REST routes served on Socket.IO, the bearer, the refresh cookie |
+| [`axum-socketio-rest`](https://crates.io/crates/axum-socketio-rest) ([GitHub](https://github.com/blackcubeio/axum-socketio-rest)) | the same for axum |
 
 ## Tests
 

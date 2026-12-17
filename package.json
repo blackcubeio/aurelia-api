@@ -4,6 +4,14 @@
     "description": "Blackcube Aurelia 2 API layer: request builder, codecs, HTTP and Socket.io transports",
     "author": "Philippe Gaultier <philippe@blackcube.io>",
     "license": "BSD-3-Clause",
+    "homepage": "https://github.com/blackcubeio/aurelia-api",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/blackcubeio/aurelia-api.git"
+    },
+    "bugs": {
+        "url": "https://github.com/blackcubeio/aurelia-api/issues"
+    },
     "type": "module",
     "module": "./dist/index.es.js",
     "types": "./dist/types/index.d.ts",
