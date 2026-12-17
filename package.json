@@ -1,6 +1,6 @@
 {
     "name": "@blackcube/aurelia-api",
-    "version": "1.0.0-rc3",
+    "version": "1.0.0",
     "description": "Blackcube Aurelia 2 API layer: request builder, codecs, HTTP and Socket.io transports",
     "author": "Philippe Gaultier <philippe@blackcube.io>",
     "license": "BSD-3-Clause",
@@ -24,11 +24,12 @@
     "files": [
         "dist",
         "docs",
-        "llm-doc"
+        "llm-doc",
+        "CHANGELOG.md"
     ],
     "devDependencies": {
         "@aurelia/vite-plugin": "^2.0.0-rc.2",
-        "@blackcube/nestjs-socketio-rest": "file:../../nestjs/socketio-rest",
+        "@blackcube/nestjs-socketio-rest": "^1.0.0",
         "@nestjs/common": "^12.7.2",
         "@nestjs/core": "^12.7.2",
         "@nestjs/platform-express": "^12.7.2",
