@@ -129,3 +129,12 @@ export interface ICacheEntry {
     expires: number | null;
     created: number;
 }
+
+/**
+ * The Vary of the answers of a request, kept beside them (`api-cache-vary:<base>`): the request headers, lowercased,
+ * whose values tell its variants apart
+ */
+export interface ICacheVary {
+    names: string[];
+    expires: number | null;
+}

@@ -12,4 +12,5 @@ export enum HttpStatus {
  */
 export enum ResponseHeader {
     RetryAfter = 'Retry-After',
+    Vary = 'Vary',
 }

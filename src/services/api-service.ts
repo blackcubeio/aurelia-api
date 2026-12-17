@@ -3,6 +3,7 @@ import {
     IBuiltRequest,
     ICacheConfig,
     ICacheEntry,
+    ICacheVary,
     ICodec,
     IHttpRequest,
     IHttpResponse,
@@ -14,7 +15,7 @@ import {
 import {IBleetConfiguration} from '../configure';
 import {CsrfCodec} from '../codecs/csrf-codec';
 import {Transport} from '../enums/api';
-import {HttpStatus} from '../enums/http';
+import {HttpStatus, ResponseHeader} from '../enums/http';
 import {PaginationDefault, PaginationHeader} from '../enums/pagination';
 import {ApiRefusal} from '../errors/api-refusal';
 import {extractHeader} from '../helpers/headers';
@@ -28,6 +29,7 @@ export const IApiService = /*@__PURE__*/DI.createInterface<IApiService>(
 export class ApiService {
     private static readonly PARAM_PATTERN = /:[a-zA-Z_][a-zA-Z0-9_-]*/g;
     private memoryCache = new Map<string, ICacheEntry>();
+    private memoryVary = new Map<string, ICacheVary>();
 
     public constructor(
         private readonly logger: ILogger = resolve(ILogger).scopeTo('ApiService'),
@@ -52,12 +54,11 @@ export class ApiService {
 
     /**
      * An error status rejects with its ApiRefusal (status, Retry-After, the errors of its problem), as a success
-     * resolves; only the successes go in the cache.
+     * resolves; only the successes go in the cache. A request that cannot be built (a path parameter found nowhere)
+     * rejects too: nothing is thrown, the caller has one place to catch.
      */
     public execute<T>(request: IBuiltRequest): Promise<IHttpResponse<T>> {
         this.logger.trace('execute', request.method, request.url);
-
-        this.validateParams(request.url, request.pathParams, request.data);
 
         const initialCtx: IHttpRequest = {
             url: request.url,
@@ -77,38 +78,46 @@ export class ApiService {
             ...request.outputCodecs,
         ];
 
+        const validated = Promise.resolve().then(() => {
+            this.validateParams(request.url, request.pathParams, request.data);
+            return initialCtx;
+        });
         const ctxPromise = allInputCodecs.reduce(
             (promise, codec) => codec.encode ? promise.then((ctx) => codec.encode!(ctx)) : promise,
-            Promise.resolve(initialCtx)
+            validated
         );
 
         return ctxPromise.then((ctx) => {
-            if (request.cache) {
-                const cached = this.getFromCache<T>(request, ctx);
+            const cacheBasePromise = request.cache ? this.genCacheBase(request, ctx) : Promise.resolve(null);
+            const cacheKeyPromise = cacheBasePromise.then((cacheBase) => {
+                return cacheBase === null ? null : this.genCacheKey(cacheBase, this.getVary(request, cacheBase), ctx);
+            });
+            return Promise.all([cacheBasePromise, cacheKeyPromise]).then(([cacheBase, cacheKey]) => {
+                const cached = cacheKey === null ? null : this.getFromCache<T>(request, cacheKey);
                 if (cached) {
                     this.logger.trace('execute:cache-hit');
                     return Promise.resolve(cached);
                 }
-            }
 
-            const fallback = request.fallback === undefined ? this.config.getFallback() : (request.fallback === false ? null : request.fallback);
-            return this.executeWithFallback<T>(ctx, request.responseType, request.transport, fallback)
-                .then((response) => {
-                    // A codec rewrites the body it receives; the request declared the T the chain ends with
-                    return allOutputCodecs.reduce<Promise<IHttpResponse<T>>>(
-                        (promise, codec) => codec.decode ? promise.then((r) => codec.decode!(r) as Promise<IHttpResponse<T>>) : promise,
-                        Promise.resolve(this.decodePagination(response))
-                    );
-                })
-                .then((response) => {
-                    let result: Promise<IHttpResponse<T>> = Promise.resolve(response);
-                    if (response.statusCode >= HttpStatus.BadRequest) {
-                        result = Promise.reject(ApiRefusal.convertResponse(response));
-                    } else if (request.cache) {
-                        this.storeInCache(request, ctx, response);
-                    }
-                    return result;
-                });
+                const fallback = request.fallback === undefined ? this.config.getFallback() : (request.fallback === false ? null : request.fallback);
+                return this.executeWithFallback<T>(ctx, request.responseType, request.transport, fallback)
+                    .then((response) => {
+                        // A codec rewrites the body it receives; the request declared the T the chain ends with
+                        return allOutputCodecs.reduce<Promise<IHttpResponse<T>>>(
+                            (promise, codec) => codec.decode ? promise.then((r) => codec.decode!(r) as Promise<IHttpResponse<T>>) : promise,
+                            Promise.resolve(this.decodePagination(response))
+                        );
+                    })
+                    .then((response) => {
+                        let result: Promise<IHttpResponse<T>> = Promise.resolve(response);
+                        if (response.statusCode >= HttpStatus.BadRequest) {
+                            result = Promise.reject(ApiRefusal.convertResponse(response));
+                        } else if (cacheBase !== null) {
+                            result = this.storeInCache(request, cacheBase, ctx, response).then(() => response);
+                        }
+                        return result;
+                    });
+            });
         });
     }
 
@@ -273,18 +282,111 @@ export class ApiService {
         }
     }
 
-    private genCacheKey(request: IBuiltRequest, ctx: IHttpRequest): string {
-        const parts = [
+    /**
+     * The SHA-256 (hex) of these parts — every character taken (UTF-8). null when the page is not a secure context (HTTP
+     * on another host than localhost: no crypto.subtle).
+     */
+    private hashOf(parts: Array<string | number>): Promise<string | null> {
+        const subtle = this.p.globalThis.crypto?.subtle;
+        let hash: Promise<string | null> = Promise.resolve(null);
+
+        if (subtle !== undefined) {
+            hash = subtle.digest('SHA-256', new TextEncoder().encode(parts.join('|')))
+                .then((digest) => {
+                    const hex = Array.from(new Uint8Array(digest), (byte) => {
+                        return byte.toString(16).padStart(2, '0');
+                    });
+                    return hex.join('');
+                });
+        }
+
+        return hash;
+    }
+
+    /**
+     * The base of a request in the cache: the SHA-256 of its method, its URL (query string included), its data, its
+     * page and the type of answer it reads — no two requests on one base. null outside a secure context: the request
+     * is then neither read from nor put in the cache.
+     */
+    private genCacheBase(request: IBuiltRequest, ctx: IHttpRequest): Promise<string | null> {
+        return this.hashOf([
             request.method,
             ctx.url,
             JSON.stringify(ctx.data ?? {}),
-            request.pagination?.currentPage ?? 0
-        ];
-        return 'api-cache:' + btoa(parts.join('|')).slice(0, 24);
+            request.pagination?.currentPage ?? 0,
+            request.responseType,
+        ]);
     }
 
-    private getFromCache<T>(request: IBuiltRequest, ctx: IHttpRequest): IHttpResponse<T> | null {
-        const key = this.genCacheKey(request, ctx);
+    /**
+     * The key of the variant of a request: `api-cache:<base>` when its answers vary on nothing; else `api-cache:` and
+     * the SHA-256 of the base and of the value, in this request, of each header its Vary names (an absent one is
+     * empty). The Vary is the application's: the API layer reads it, it never adds one.
+     */
+    private genCacheKey(base: string, vary: string[], ctx: IHttpRequest): Promise<string> {
+        let key: Promise<string> = Promise.resolve('api-cache:' + base);
+
+        if (vary.length > 0) {
+            const values = vary.map((name) => {
+                return name + ':' + (extractHeader(ctx.headers, name) ?? '');
+            });
+            key = this.hashOf([base, ...values]).then((hash) => {
+                return 'api-cache:' + (hash ?? base);
+            });
+        }
+
+        return key;
+    }
+
+    /**
+     * The Vary kept for the answers of a request (`api-cache-vary:<base>`), none when there is none or it expired
+     */
+    private getVary(request: IBuiltRequest, base: string): string[] {
+        const key = 'api-cache-vary:' + base;
+        const storage = request.cache?.storage ?? 'session';
+        let vary: ICacheVary | null = null;
+        let names: string[] = [];
+
+        if (storage === 'session') {
+            const raw = sessionStorage.getItem(key);
+            vary = raw ? JSON.parse(raw) : null;
+        } else {
+            vary = this.memoryVary.get(key) ?? null;
+        }
+
+        if (vary !== null && (vary.expires === null || Date.now() <= vary.expires)) {
+            names = vary.names;
+        }
+
+        return names;
+    }
+
+    /**
+     * Keeps the Vary of an answer beside it, for as long; an answer that varies on nothing leaves no Vary
+     */
+    private storeVary(request: IBuiltRequest, base: string, names: string[]): void {
+        const key = 'api-cache-vary:' + base;
+        const storage = request.cache?.storage ?? 'session';
+        const ttl = request.cache?.ttl;
+        const vary: ICacheVary = {
+            names,
+            expires: ttl ? Date.now() + (ttl * 1000) : null,
+        };
+
+        if (names.length === 0) {
+            if (storage === 'session') {
+                sessionStorage.removeItem(key);
+            } else {
+                this.memoryVary.delete(key);
+            }
+        } else if (storage === 'session') {
+            sessionStorage.setItem(key, JSON.stringify(vary));
+        } else {
+            this.memoryVary.set(key, vary);
+        }
+    }
+
+    private getFromCache<T>(request: IBuiltRequest, key: string): IHttpResponse<T> | null {
         const storage = request.cache?.storage ?? 'session';
 
         let entry: ICacheEntry | null = null;
@@ -312,8 +414,31 @@ export class ApiService {
         return entry.data as IHttpResponse<T>;
     }
 
-    private storeInCache(request: IBuiltRequest, ctx: IHttpRequest, response: IHttpResponse): void {
-        const key = this.genCacheKey(request, ctx);
+    /**
+     * Puts a success in the cache under the key of its variant, its Vary kept beside it; an answer whose Vary is `*`
+     * varies on anything: it is not cached
+     */
+    private storeInCache(request: IBuiltRequest, base: string, ctx: IHttpRequest, response: IHttpResponse): Promise<void> {
+        const names = (extractHeader(response.headers, ResponseHeader.Vary) ?? '')
+            .split(',')
+            .map((name) => {
+                return name.trim().toLowerCase();
+            })
+            .filter((name) => name !== '')
+            .sort();
+        let stored: Promise<void> = Promise.resolve();
+
+        if (names.includes('*') === false) {
+            this.storeVary(request, base, names);
+            stored = this.genCacheKey(base, names, ctx).then((key) => {
+                this.storeEntry(request, key, response);
+            });
+        }
+
+        return stored;
+    }
+
+    private storeEntry(request: IBuiltRequest, key: string, response: IHttpResponse): void {
         const storage = request.cache?.storage ?? 'session';
         const ttl = request.cache?.ttl;
 
