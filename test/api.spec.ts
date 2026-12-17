@@ -6,6 +6,7 @@ import {
     ApiConfiguration,
     ApiRefusal,
     AuthReconnectCodec,
+    ClearCacheCodec,
     type ConfigInterface,
     IApiService,
     type ICodec,
@@ -136,6 +137,7 @@ function overSocket(): Promise<IApiService> {
 
 afterEach(() => {
     for (const container of containers) {
+        container.get(IApiService).clearCache();
         container.get(ISocketioManagerService).disconnect();
     }
     containers = [];
@@ -287,6 +289,93 @@ describe('the cache', () => {
     });
 });
 
+describe('clearing the cache', () => {
+    let api: IApiService;
+
+    /** A list cached in this storage: its `served` tells a cached answer (repeated) from a new one. */
+    function cached(storage: 'session' | 'memory'): Promise<number> {
+        return api.url('/items').queryString({ storage }).withCache({ ttl: 60, storage }).get<{ served: number }>()
+            .then((response) => {
+                return response.body.served;
+            });
+    }
+
+    /** Both lists cached: their `served`. */
+    function cacheBoth(): Promise<number[]> {
+        return cached('session')
+            .then((session) => {
+                return cached('memory').then((memory) => {
+                    return [session, memory];
+                });
+            });
+    }
+
+    beforeEach(() => {
+        return login(3600)
+            .then(() => {
+                return overHttp();
+            })
+            .then((built) => {
+                api = built;
+            });
+    });
+
+    it('empties the cache of both storages, nothing else of sessionStorage', () => {
+        let before: number[];
+
+        sessionStorage.setItem('application', 'kept');
+
+        return cacheBoth()
+            .then((served) => {
+                before = served;
+                api.clearCache();
+                expect(Object.keys(sessionStorage)).toEqual(['application']);
+                return cacheBoth();
+            })
+            .then((served) => {
+                expect(served[0]).not.toBe(before[0]);
+                expect(served[1]).not.toBe(before[1]);
+            });
+    });
+
+    it('empties it by ClearCacheCodec on the logout of the application', () => {
+        let before: number[];
+
+        return cacheBoth()
+            .then((served) => {
+                before = served;
+                return api.url('/auth/logout').withOutputCodec(ClearCacheCodec.codec).post();
+            })
+            .then(() => {
+                return cacheBoth();
+            })
+            .then((served) => {
+                expect(served[0]).not.toBe(before[0]);
+                expect(served[1]).not.toBe(before[1]);
+            });
+    });
+
+    it('empties it by ClearCacheCodec even when the request is refused', () => {
+        let before: number[];
+
+        return cacheBoth()
+            .then((served) => {
+                before = served;
+                return api.url('/items').fromJson({ email: 'taken' }).withOutputCodec(ClearCacheCodec.codec).post()
+                    .catch((error: unknown) => {
+                        expect(error).toBeInstanceOf(ApiRefusal);
+                    });
+            })
+            .then(() => {
+                return cacheBoth();
+            })
+            .then((served) => {
+                expect(served[0]).not.toBe(before[0]);
+                expect(served[1]).not.toBe(before[1]);
+            });
+    });
+});
+
 describe('the cache of an answer that varies (its Vary, set by the application)', () => {
     let api: IApiService;
 
@@ -380,6 +469,25 @@ describe('the cache of an answer that varies (its Vary, set by the application)'
             })
             .then((response) => {
                 expect(response.body.served).not.toBe(first);
+            });
+    });
+
+    it('takes the headers its Vary names in any order', () => {
+        let first: IVaried;
+
+        return login(3600)
+            .then(() => {
+                return varied('fr');
+            })
+            .then((response) => {
+                first = response.body;
+                const varyKey = Object.keys(sessionStorage).find((key) => key.startsWith('api-cache-vary:')) ?? '';
+                // The same Vary, written by a server in another order and case.
+                sessionStorage.setItem(varyKey, JSON.stringify({ names: ['authorization', 'accept-language'], expires: null }));
+                return varied('fr');
+            })
+            .then((response) => {
+                expect(response.body).toEqual(first);
             });
     });
 

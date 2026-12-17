@@ -28,8 +28,22 @@ export const IApiService = /*@__PURE__*/DI.createInterface<IApiService>(
 
 export class ApiService {
     private static readonly PARAM_PATTERN = /:[a-zA-Z_][a-zA-Z0-9_-]*/g;
-    private memoryCache = new Map<string, ICacheEntry>();
-    private memoryVary = new Map<string, ICacheVary>();
+    /** The cache in memory: the page's, as sessionStorage is the tab's — one for the page, whatever the container. */
+    private static readonly memoryCache = new Map<string, ICacheEntry>();
+    private static readonly memoryVary = new Map<string, ICacheVary>();
+
+    /**
+     * Empties the cache — the memory one and the keys of the cache in sessionStorage (`api-cache…`), nothing else of
+     * it: what a logout does (ClearCacheCodec), so that no answer of a session is served to the next one.
+     */
+    public static clearCache(): void {
+        ApiService.memoryCache.clear();
+        ApiService.memoryVary.clear();
+        const cacheKeys = Object.keys(sessionStorage).filter((key) => key.startsWith('api-cache'));
+        for (const key of cacheKeys) {
+            sessionStorage.removeItem(key);
+        }
+    }
 
     public constructor(
         private readonly logger: ILogger = resolve(ILogger).scopeTo('ApiService'),
@@ -37,6 +51,13 @@ export class ApiService {
         private readonly p: IPlatform = resolve(IPlatform),
     ) {
         this.logger.trace('constructor');
+    }
+
+    /**
+     * Empties the cache (ApiService.clearCache)
+     */
+    public clearCache(): void {
+        ApiService.clearCache();
     }
 
     public url(path: string, params?: IPathParams): ApiRequestBuilder {
@@ -321,13 +342,14 @@ export class ApiService {
     /**
      * The key of the variant of a request: `api-cache:<base>` when its answers vary on nothing; else `api-cache:` and
      * the SHA-256 of the base and of the value, in this request, of each header its Vary names (an absent one is
-     * empty). The Vary is the application's: the API layer reads it, it never adds one.
+     * empty), the names sorted: the order of the Vary does not matter. The Vary is the application's: the API layer
+     * reads it, it never adds one.
      */
     private genCacheKey(base: string, vary: string[], ctx: IHttpRequest): Promise<string> {
         let key: Promise<string> = Promise.resolve('api-cache:' + base);
 
         if (vary.length > 0) {
-            const values = vary.map((name) => {
+            const values = [...vary].sort().map((name) => {
                 return name + ':' + (extractHeader(ctx.headers, name) ?? '');
             });
             key = this.hashOf([base, ...values]).then((hash) => {
@@ -351,7 +373,7 @@ export class ApiService {
             const raw = sessionStorage.getItem(key);
             vary = raw ? JSON.parse(raw) : null;
         } else {
-            vary = this.memoryVary.get(key) ?? null;
+            vary = ApiService.memoryVary.get(key) ?? null;
         }
 
         if (vary !== null && (vary.expires === null || Date.now() <= vary.expires)) {
@@ -377,12 +399,12 @@ export class ApiService {
             if (storage === 'session') {
                 sessionStorage.removeItem(key);
             } else {
-                this.memoryVary.delete(key);
+                ApiService.memoryVary.delete(key);
             }
         } else if (storage === 'session') {
             sessionStorage.setItem(key, JSON.stringify(vary));
         } else {
-            this.memoryVary.set(key, vary);
+            ApiService.memoryVary.set(key, vary);
         }
     }
 
@@ -395,7 +417,7 @@ export class ApiService {
             const raw = sessionStorage.getItem(key);
             entry = raw ? JSON.parse(raw) : null;
         } else {
-            entry = this.memoryCache.get(key) ?? null;
+            entry = ApiService.memoryCache.get(key) ?? null;
         }
 
         if (!entry) {
@@ -406,7 +428,7 @@ export class ApiService {
             if (storage === 'session') {
                 sessionStorage.removeItem(key);
             } else {
-                this.memoryCache.delete(key);
+                ApiService.memoryCache.delete(key);
             }
             return null;
         }
@@ -451,7 +473,7 @@ export class ApiService {
         if (storage === 'session') {
             sessionStorage.setItem(key, JSON.stringify(entry));
         } else {
-            this.memoryCache.set(key, entry);
+            ApiService.memoryCache.set(key, entry);
         }
     }
 }

@@ -13,6 +13,7 @@ import { ISocketioManagerService } from './services/socketio-manager-service';
 import { AjaxifyCodec } from './codecs/ajaxify-codec';
 import { RequestCodec } from './codecs/request-codec';
 import { CsrfCodec } from './codecs/csrf-codec';
+import { ClearCacheCodec } from './codecs/clear-cache-codec';
 import { AuthReconnectCodec, type IAuthReconnectConfig } from './codecs/auth-reconnect-codec';
 
 export {
@@ -26,6 +27,7 @@ export {
     AjaxifyCodec,
     RequestCodec,
     CsrfCodec,
+    ClearCacheCodec,
     AuthReconnectCodec,
     DEFAULT_SOCKETIO_REQUEST_TIMEOUT,
     IBleetConfiguration,
