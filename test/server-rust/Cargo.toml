@@ -1,0 +1,21 @@
+[package]
+name = "aurelia-api-test-server"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.94"
+description = "The Rust server of the tests of @blackcube/aurelia-api: the routes of test/server on axum, served on REST and on Socket.IO by axum-socketio-rest."
+publish = false
+
+[dependencies]
+axum = "0.8"
+axum-socketio-rest = { path = "../../../../rust/axum-socketio-rest" }
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+socketioxide = { version = "0.19", features = ["extensions"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+tower-http = { version = "0.6", features = ["cors"] }
+
+[lints.clippy]
+# Signature Blackcube : comparaison explicite (`x == false`), jamais `!x`.
+bool_comparison = "allow"

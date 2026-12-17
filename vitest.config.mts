@@ -3,7 +3,7 @@ import { playwright } from '@vitest/browser-playwright';
 
 /**
  * The tests run IN A BROWSER (Chromium, by Playwright): the real fetch, the real cookies, sessionStorage, crypto.subtle,
- * socket.io-client — against a real server (`test/server`, started by `test/global-setup.ts`). No mock.
+ * socket.io-client — against real servers (NestJS, Rust, PHP, started by `test/global-setup.ts`). No mock.
  */
 export default defineConfig({
     test: {
