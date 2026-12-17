@@ -1,0 +1,538 @@
+import { afterEach, beforeEach, describe, expect, inject, it } from 'vitest';
+import { DI, type IContainer, IPlatform, Registration } from 'aurelia';
+import { BrowserPlatform } from '@aurelia/platform-browser';
+import {
+    AjaxifyCodec,
+    ApiConfiguration,
+    ApiRefusal,
+    AuthReconnectCodec,
+    type ConfigInterface,
+    IApiService,
+    type ICodec,
+    type IHttpRequest,
+    type IHttpResponse,
+    ISocketioManagerService,
+    ISocketioService,
+    Transport,
+} from '../src/index';
+
+/**
+ * THE API LAYER IN A BROWSER, AGAINST A REAL SERVER — a NestJS application serving its routes on REST and on Socket.IO
+ * (`test/server`): the requests an application makes, on each transport. No mock.
+ */
+
+const SERVER = inject('server');
+
+/** The access token the application keeps: what its bearer codec puts on each request. */
+const session = { token: '' };
+
+/** The bearer codec of an application — the package has none: the token, and where it is kept, are the application's. */
+const authCodec: ICodec = {
+    encode: (ctx: IHttpRequest): Promise<IHttpRequest> => {
+        return Promise.resolve({ ...ctx, headers: { ...ctx.headers, Authorization: `Bearer ${session.token}` } });
+    },
+};
+
+interface IIdentity {
+    id: string;
+    token: string;
+}
+
+/** The containers of a test: their sockets closed after it. */
+let containers: IContainer[] = [];
+
+/** A login of an account (`account-1` by default): an access token expiring in `ttl` seconds, kept by the
+ * application; the refresh cookie. */
+function login(ttl: number, account: string = 'account-1'): Promise<string> {
+    return fetch(`${SERVER}/api/auth/login`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ account, ttl }),
+    })
+        .then((response) => {
+            return response.json() as Promise<{ token: string }>;
+        })
+        .then((body) => {
+            session.token = body.token;
+            return body.token;
+        });
+}
+
+/** The logout of the server: the refresh cookie cleared. */
+function logout(): Promise<Response> {
+    return fetch(`${SERVER}/api/auth/logout`, { method: 'POST', credentials: 'include' });
+}
+
+/** How many refreshes the server made. */
+function refreshes(): Promise<number> {
+    return fetch(`${SERVER}/api/auth/refreshes`)
+        .then((response) => {
+            return response.json() as Promise<{ count: number }>;
+        })
+        .then((body) => {
+            return body.count;
+        });
+}
+
+/** An application: its container, the API layer registered with this configuration. */
+function containerOf(configure: (config: ConfigInterface) => void): IContainer {
+    const container = DI.createContainer();
+
+    container.register(
+        Registration.instance(IPlatform, new BrowserPlatform(window)),
+        ApiConfiguration.customize(configure),
+    );
+    containers.push(container);
+
+    return container;
+}
+
+/** The HTTP transport of the server. */
+function httpOf(config: ConfigInterface): void {
+    config.transports = { type: Transport.Http, baseUrl: `${SERVER}/api` };
+    config.auth = { refreshUrl: '/auth/refresh' };
+}
+
+/** The socket of the server, its token given at each handshake; HTTP after it. */
+function socketOf(config: ConfigInterface): void {
+    config.transports = [
+        {
+            type: Transport.Socketio,
+            baseUrl: SERVER,
+            socketOptions: {
+                auth: (callback: (data: object) => void): void => {
+                    callback({ token: session.token });
+                },
+            },
+        },
+        { type: Transport.Http, baseUrl: `${SERVER}/api` },
+    ];
+    config.auth = { refreshUrl: '/auth/refresh' };
+}
+
+/** An application on HTTP, with its bearer codec. */
+function overHttp(): Promise<IApiService> {
+    const container = containerOf((config) => {
+        httpOf(config);
+        config.codecs = [authCodec];
+    });
+
+    return Promise.resolve(container.get(IApiService));
+}
+
+/** An application on the socket, connected, with its bearer codec. */
+function overSocket(): Promise<IApiService> {
+    const container = containerOf((config) => {
+        socketOf(config);
+        config.codecs = [authCodec];
+    });
+
+    return container.get(ISocketioService).connect('/test')
+        .then(() => {
+            return container.get(IApiService);
+        });
+}
+
+afterEach(() => {
+    for (const container of containers) {
+        container.get(ISocketioManagerService).disconnect();
+    }
+    containers = [];
+    sessionStorage.clear();
+});
+
+describe.each([
+    { transport: 'HTTP', apiOf: overHttp },
+    { transport: 'Socket.io', apiOf: overSocket },
+])('the same request on $transport', ({ apiOf }) => {
+    let api: IApiService;
+
+    beforeEach(() => {
+        return login(3600)
+            .then(() => {
+                return apiOf();
+            })
+            .then((built) => {
+                api = built;
+            });
+    });
+
+    it('fills the path parameter and carries the query', () => {
+        return api.url('/items/:id', { id: 'a' }).queryString({ q: 'x' }).get()
+            .then((response) => {
+                expect(response.statusCode).toBe(200);
+                expect(response.body).toEqual({ id: 'a', query: { q: 'x' } });
+            });
+    });
+
+    it('sends the body of a POST', () => {
+        return api.url('/items').fromJson({ name: 'n' }).post()
+            .then((response) => {
+                expect(response.statusCode).toBe(201);
+                expect(response.body).toEqual({ body: { name: 'n' } });
+            });
+    });
+
+    it('sends the body of a DELETE', () => {
+        return api.url('/items/:id', { id: 'a' }).fromJson({ reason: 'x' }).delete()
+            .then((response) => {
+                expect(response.body).toEqual({ params: { id: 'a' }, body: { reason: 'x' }, query: {} });
+            });
+    });
+
+    it('asks a page and reads its pagination from the headers', () => {
+        return api.url('/items').withPagination({ currentPage: 2, limit: 20 }).get<{ query: object }>()
+            .then((response) => {
+                expect(response.body.query).toEqual({ 'page': '2', 'per-page': '20' });
+                expect(response.pagination).toEqual({ limit: 20, currentPage: 2, totalPages: 3, totalCount: 45 });
+            });
+    });
+
+    it('rejects a refusal with its ApiRefusal, the invalid field named', () => {
+        return api.url('/items').fromJson({ email: 'taken' }).post()
+            .then(
+                () => {
+                    expect.fail('a 422 resolved');
+                },
+                (error: unknown) => {
+                    expect(error).toBeInstanceOf(ApiRefusal);
+                    expect((error as ApiRefusal).statusCode).toBe(422);
+                    expect((error as ApiRefusal).names('#/email')).toBe(true);
+                    expect((error as ApiRefusal).says('taken')).toBe(true);
+                },
+            );
+    });
+});
+
+describe('the codecs on an HTTP request', () => {
+    beforeEach(() => {
+        const meta = document.createElement('meta');
+
+        meta.name = 'csrf';
+        meta.content = 'csrf-token';
+        document.head.append(meta);
+
+        return login(3600);
+    });
+
+    afterEach(() => {
+        document.head.querySelector('meta[name="csrf"]')?.remove();
+    });
+
+    it('puts X-Requested-With, the CSRF token, the bearer of the application and a codec of the request', () => {
+        return overHttp()
+            .then((api) => {
+                return api.url('/echo/headers').withInputCodec(AjaxifyCodec.codec).get();
+            })
+            .then((response) => {
+                expect(response.body).toEqual({
+                    authorization: `Bearer ${session.token}`,
+                    xRequestedWith: 'XMLHttpRequest',
+                    xRequestedFor: 'Ajaxify',
+                    xCsrfToken: 'csrf-token',
+                });
+            });
+    });
+});
+
+describe('the cache', () => {
+    let api: IApiService;
+
+    beforeEach(() => {
+        return login(3600)
+            .then(() => {
+                return overHttp();
+            })
+            .then((built) => {
+                api = built;
+            });
+    });
+
+    it('answers the same request again from the cache', () => {
+        let first: IHttpResponse<{ served: number }>;
+
+        return api.url('/items').queryString({ page: 1 }).withCache({ ttl: 60 }).get<{ served: number }>()
+            .then((response) => {
+                first = response;
+                return api.url('/items').queryString({ page: 1 }).withCache({ ttl: 60 }).get<{ served: number }>();
+            })
+            .then((response) => {
+                expect(response.body.served).toBe(first.body.served);
+                // The CORS of the server answers `Vary: Origin`: the Vary is kept beside the answer.
+                const keys = Object.keys(sessionStorage).sort();
+                expect(keys).toEqual([
+                    expect.stringMatching(/^api-cache-vary:[0-9a-f]{64}$/),
+                    expect.stringMatching(/^api-cache:[0-9a-f]{64}$/),
+                ]);
+                expect(JSON.parse(sessionStorage.getItem(keys[0]) ?? '{}').names).toEqual(['origin']);
+            });
+    });
+
+    it('keeps two pages of a list apart, whatever the length of their URL', () => {
+        return api.url('/items').queryString({ category: 'books', page: 1 }).withCache({ ttl: 60 }).get()
+            .then(() => {
+                return api.url('/items').queryString({ category: 'books', page: 2 }).withCache({ ttl: 60 }).get<{ query: object }>();
+            })
+            .then((response) => {
+                expect(response.body.query).toEqual({ category: 'books', page: '2' });
+            });
+    });
+
+    it('caches a request whose data is not Latin-1', () => {
+        return api.url('/items').fromJson({ q: 'prix en €' }).withCache({ ttl: 60 }).get<{ query: object }>()
+            .then((response) => {
+                expect(response.body.query).toEqual({ q: 'prix en €' });
+            });
+    });
+});
+
+describe('the cache of an answer that varies (its Vary, set by the application)', () => {
+    let api: IApiService;
+
+    interface IVaried {
+        account: string;
+        language: string | null;
+        served: number;
+    }
+
+    /** A codec of the request putting its language. */
+    function language(value: string): ICodec {
+        return {
+            encode: (ctx: IHttpRequest): Promise<IHttpRequest> => {
+                return Promise.resolve({ ...ctx, headers: { ...ctx.headers, 'Accept-Language': value } });
+            },
+        };
+    }
+
+    function varied(value: string): Promise<IHttpResponse<IVaried>> {
+        return api.url('/varied').withInputCodec(language(value)).withCache({ ttl: 60 }).get<IVaried>();
+    }
+
+    beforeEach(() => {
+        return overHttp()
+            .then((built) => {
+                api = built;
+            });
+    });
+
+    it('keeps the answer of each account apart, each one cached', () => {
+        let first: IVaried;
+        let firstToken = '';
+
+        return login(3600, 'account-1')
+            .then((token) => {
+                firstToken = token;
+                return varied('fr');
+            })
+            .then((response) => {
+                first = response.body;
+                expect(Object.keys(sessionStorage).some((key) => key.startsWith('api-cache-vary:'))).toBe(true);
+                return login(3600, 'account-2');
+            })
+            .then(() => {
+                return varied('fr');
+            })
+            .then((response) => {
+                expect(response.body.account).toBe('account-2');
+                session.token = firstToken;
+                return varied('fr');
+            })
+            .then((response) => {
+                expect(response.body).toEqual(first);
+            });
+    });
+
+    it('keeps two languages apart, both cached at once', () => {
+        let french: IVaried;
+        let english: IVaried;
+
+        return login(3600)
+            .then(() => {
+                return varied('fr');
+            })
+            .then((response) => {
+                french = response.body;
+                return varied('en');
+            })
+            .then((response) => {
+                english = response.body;
+                expect(english.language).toBe('en');
+                expect(english.served).not.toBe(french.served);
+                return Promise.all([varied('fr'), varied('en')]);
+            })
+            .then(([againFrench, againEnglish]) => {
+                expect(againFrench.body).toEqual(french);
+                expect(againEnglish.body).toEqual(english);
+            });
+    });
+
+    it('never caches an answer that varies on anything (Vary: *)', () => {
+        let first: number;
+
+        return login(3600)
+            .then(() => {
+                return api.url('/varied/star').withCache({ ttl: 60 }).get<{ served: number }>();
+            })
+            .then((response) => {
+                first = response.body.served;
+                return api.url('/varied/star').withCache({ ttl: 60 }).get<{ served: number }>();
+            })
+            .then((response) => {
+                expect(response.body.served).not.toBe(first);
+            });
+    });
+
+    it('keeps the text and the JSON of one URL apart', () => {
+        return login(3600)
+            .then(() => {
+                return api.url('/items/:id', { id: 'a' }).toText().withCache({ ttl: 60 }).get<string>();
+            })
+            .then((response) => {
+                expect(typeof response.body).toBe('string');
+                return api.url('/items/:id', { id: 'a' }).toJson().withCache({ ttl: 60 }).get<object>();
+            })
+            .then((response) => {
+                expect(response.body).toEqual({ id: 'a', query: {} });
+            });
+    });
+});
+
+describe('AuthReconnectCodec', () => {
+    /** An application whose access token is refreshed before it expires: its refresh keeps the fresh token. */
+    function reconnecting(transports: (config: ConfigInterface) => void, onLogout: () => void = () => undefined): IContainer {
+        const container = containerOf((config) => {
+            transports(config);
+            config.codecs = [
+                authCodec,
+                {
+                    type: AuthReconnectCodec,
+                    config: {
+                        refresh: (): Promise<string> => {
+                            return container.get(IApiService).refreshToken()
+                                .then((fresh) => {
+                                    session.token = fresh;
+                                    return fresh;
+                                });
+                        },
+                        logout: onLogout,
+                    },
+                },
+            ];
+        });
+
+        return container;
+    }
+
+    it('refreshes an access token about to expire before an HTTP request, which carries the fresh one', () => {
+        let expiring = '';
+        let before = 0;
+
+        return login(30)
+            .then((token) => {
+                expiring = token;
+                return refreshes();
+            })
+            .then((count) => {
+                before = count;
+                return reconnecting(httpOf).get(IApiService).url('/me').get<IIdentity>();
+            })
+            .then((response) => {
+                expect(response.body.id).toBe('account-1');
+                expect(response.body.token).not.toBe(expiring);
+                expect(response.body.token).toBe(session.token);
+                return refreshes();
+            })
+            .then((count) => {
+                expect(count).toBe(before + 1);
+            });
+    });
+
+    it('refreshes it before a socket request and the socket adopts the fresh one, without reconnecting', () => {
+        let expiring = '';
+        let container: IContainer;
+
+        return login(30)
+            .then((token) => {
+                expiring = token;
+                container = reconnecting(socketOf);
+                return container.get(ISocketioService).connect('/test');
+            })
+            .then(() => {
+                return container.get(IApiService).url('/me').get<IIdentity>();
+            })
+            .then((response) => {
+                expect(response.body.token).not.toBe(expiring);
+                expect(response.body.token).toBe(session.token);
+                expect(container.get(ISocketioService).isConnected()).toBe(true);
+            });
+    });
+
+    it('calls logout and rejects the request when the refresh fails', () => {
+        let loggedOut = false;
+
+        return login(30)
+            .then(() => {
+                return logout();
+            })
+            .then(() => {
+                return reconnecting(httpOf, () => {
+                    loggedOut = true;
+                }).get(IApiService).url('/me').get();
+            })
+            .then(
+                () => {
+                    expect.fail('the request resolved without a session');
+                },
+                (error: unknown) => {
+                    expect(error).toBeInstanceOf(ApiRefusal);
+                    expect((error as ApiRefusal).statusCode).toBe(401);
+                    expect(loggedOut).toBe(true);
+                },
+            );
+    });
+});
+
+describe('a request that cannot be built', () => {
+    it('rejects a path parameter found nowhere, without throwing', () => {
+        const api = containerOf(httpOf).get(IApiService);
+        let request: Promise<unknown> = Promise.resolve();
+        let thrown: unknown = null;
+
+        // Called as an application calls it — not inside a then(), which would turn a throw into a rejection.
+        try {
+            request = api.url('/items/:id').get();
+        } catch (error: unknown) {
+            thrown = error;
+        }
+        expect(thrown).toBeNull();
+
+        return request
+            .then(
+                () => {
+                    expect.fail('a request without its path parameter resolved');
+                },
+                (error: unknown) => {
+                    expect(error).toBeInstanceOf(Error);
+                    expect((error as Error).message).toBe('Missing path param \':id\'');
+                },
+            );
+    });
+});
+
+describe('the transports', () => {
+    it('takes HTTP when the socket was not connected', () => {
+        return login(3600)
+            .then(() => {
+                const container = containerOf((config) => {
+                    socketOf(config);
+                    config.codecs = [authCodec];
+                });
+
+                return container.get(IApiService).url('/items/:id', { id: 'a' }).get();
+            })
+            .then((response) => {
+                expect(response.body).toEqual({ id: 'a', query: {} });
+            });
+    });
+});
