@@ -86,6 +86,8 @@ dependencies = [
 [[package]]
 name = "axum-socketio-rest"
 version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3d6ef9ed779838d443417f1d87966f4a192d77016eace3796b182802ab96588"
 dependencies = [
  "axum",
  "cookie",
