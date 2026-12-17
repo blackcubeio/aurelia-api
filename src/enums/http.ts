@@ -4,6 +4,7 @@
 export enum HttpStatus {
     NoContent = 204,
     BadRequest = 400,
+    Unauthorized = 401,
     UnprocessableContent = 422,
 }
 
@@ -12,4 +13,5 @@ export enum HttpStatus {
  */
 export enum ResponseHeader {
     RetryAfter = 'Retry-After',
+    Vary = 'Vary',
 }

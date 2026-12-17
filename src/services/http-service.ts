@@ -3,6 +3,7 @@ import {HttpClientConfiguration, IHttpClient} from '@aurelia/fetch-client';
 import {IHttpRequest, IHttpResponse, ITransport} from '../interfaces/api';
 import {Transport} from '../enums/api';
 import {IBleetConfiguration} from '../configure';
+import {encodeForm} from '../helpers/form';
 
 export interface IHttpService extends HttpService {}
 export const IHttpService = DI.createInterface<IHttpService>(
@@ -88,12 +89,14 @@ export class HttpService implements ITransport {
             url,
             method: ctx.method,
             headers: ctx.headers,
-            data
+            data,
+            query: ctx.query
         };
     }
 
     /**
-     * Without a body (GET…), the data goes in the query string: the server reads it there as it reads the body.
+     * The query string is written in PHP form (encodeForm). Without a body (GET…), the data joins it: the server reads
+     * it there as it reads the body; a field of the data wins over a param of the same name, as on the socket.
      */
     public execute<T>(
         ctx: IHttpRequest,
@@ -105,17 +108,10 @@ export class HttpService implements ITransport {
         const headers = { ...ctx.headers };
         let url = ctx.url;
 
-        if (hasBody === false && ctx.data && (ctx.data instanceof FormData) === false) {
-            const params = new URLSearchParams();
-            for (const [key, value] of Object.entries(ctx.data)) {
-                if (value !== undefined && value !== null) {
-                    params.append(key, String(value));
-                }
-            }
-            const qs = params.toString();
-            if (qs !== '') {
-                url = url.includes('?') ? `${url}&${qs}` : `${url}?${qs}`;
-            }
+        const dataInQuery = hasBody === false && ctx.data !== undefined && (ctx.data instanceof FormData) === false;
+        const qs = encodeForm({...ctx.query, ...(dataInQuery === true ? ctx.data : {})}).toString();
+        if (qs !== '') {
+            url = url.includes('?') ? `${url}&${qs}` : `${url}?${qs}`;
         }
 
         const init: RequestInit = {
@@ -127,7 +123,11 @@ export class HttpService implements ITransport {
                 delete headers['Content-Type'];
                 init.body = ctx.data;
             } else if (Object.keys(ctx.data).length > 0) {
-                init.body = JSON.stringify(ctx.data);
+                if (headers['Content-Type'] === 'application/x-www-form-urlencoded') {
+                    init.body = encodeForm(ctx.data);
+                } else {
+                    init.body = JSON.stringify(ctx.data);
+                }
             }
         }
 

@@ -2,6 +2,7 @@ import {DI, ILogger, resolve} from 'aurelia';
 import {IHttpRequest, IHttpResponse, ITransport} from '../interfaces/api';
 import {SocketioOptions, Transport} from '../enums/api';
 import {ISocketioManagerService} from './socketio-manager-service';
+import {formFields} from '../helpers/form';
 
 export interface ISocketioService extends SocketioService {}
 export const ISocketioService = DI.createInterface<ISocketioService>(
@@ -41,23 +42,25 @@ export class SocketioService implements ITransport {
     }
 
     /**
-     * The server matches the channel on the url TEMPLATE (`method:/url`, exact): the query string leaves the url
-     * (`get:/exchanges?tradable=1` would never match `get:/exchanges`) and its params go in the body, where the server
-     * reads them. The path params and the query params join the body; a field of the body wins over a param of the
-     * same name (as in HTTP).
+     * The server matches the channel on the url TEMPLATE (`method:/url`, exact): a query string written in the url
+     * leaves it (`get:/exchanges?tradable=1` would never match `get:/exchanges`) and its params go in the message,
+     * where the server reads them. The query of the request joins the message as the fields a server reads from a
+     * query string (formFields: text, lists, objects), as REST gives them. The path params and the query params join
+     * the body; a field of the body wins over a param of the same name (as in HTTP).
      */
     public prepareRequest(ctx: IHttpRequest): IHttpRequest {
         const [path, qs] = ctx.url.split('?');
-        const query = qs
+        const written = qs
             ? Object.fromEntries(new URLSearchParams(qs))
             : {};
+        const query = formFields(ctx.query ?? {});
         const body = ctx.data instanceof FormData ? this.flatten(ctx.data) : (ctx.data ?? {});
         // socketExtra travels in the message (the HTTP transport ignores it): a codec reaches the socket channel
         // without touching the body — e.g. AuthReconnectCodec's freshly refreshed __bearerToken.
         return {
             ...ctx,
             url: path,
-            data: {...ctx.pathParams, ...query, ...body, ...ctx.socketExtra}
+            data: {...ctx.pathParams, ...written, ...query, ...body, ...ctx.socketExtra}
         };
     }
 
