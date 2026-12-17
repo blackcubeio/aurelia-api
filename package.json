@@ -28,7 +28,7 @@
     ],
     "devDependencies": {
         "@aurelia/vite-plugin": "^2.0.0-rc.2",
-        "@blackcube/nestjs-socketio-rest": "file:../../nestjs/socketio-rest",
+        "@blackcube/nestjs-socketio-rest": "^1.0.0",
         "@nestjs/common": "^12.7.2",
         "@nestjs/core": "^12.7.2",
         "@nestjs/platform-express": "^12.7.2",
