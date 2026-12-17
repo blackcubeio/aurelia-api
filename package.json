@@ -14,7 +14,9 @@
         }
     },
     "files": [
-        "dist"
+        "dist",
+        "docs",
+        "llm-doc"
     ],
     "devDependencies": {
         "@aurelia/vite-plugin": "^2.0.0-rc.2",
