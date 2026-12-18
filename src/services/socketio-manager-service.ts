@@ -1,6 +1,6 @@
 import {DI, ILogger, IPlatform, resolve} from 'aurelia';
 import {io, type Socket} from 'socket.io-client';
-import {IBleetConfiguration} from '../configure';
+import {IApiConfiguration} from '../configure';
 import {SocketioOptions, Transport} from '../enums/api';
 
 interface IListener {
@@ -44,7 +44,7 @@ export class SocketioManagerService {
      */
     public constructor(
         private readonly logger: ILogger = resolve(ILogger).scopeTo('SocketioManagerService'),
-        private readonly config: IBleetConfiguration = resolve(IBleetConfiguration),
+        private readonly config: IApiConfiguration = resolve(IApiConfiguration),
         private readonly p: IPlatform = resolve(IPlatform),
     ) {
         this.logger.trace('constructor');

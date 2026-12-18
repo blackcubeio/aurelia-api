@@ -15,7 +15,7 @@ npm install @blackcube/aurelia-api
 ```
 
 Peers: `aurelia`, `@aurelia/kernel`, `@aurelia/fetch-client` `^2.0.0-rc.2`, `socket.io-client` `^4.8.1` (always needed:
-imported statically). `@blackcube/aurelia-kit` registers it through `BleetConfiguration`.
+imported statically). `@blackcube/aurelia-kit` registers it through `BlakConfiguration`.
 
 ## Configuration
 

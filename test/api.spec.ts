@@ -6,6 +6,7 @@ import {
     ApiConfiguration,
     ApiRefusal,
     AuthReconnectCodec,
+    IApiConfiguration,
     ClearCacheCodec,
     type ConfigInterface,
     IApiService,
@@ -752,6 +753,16 @@ describe.each(SERVERS)('against the $name server', (target) => {
                     expect(response.body).toEqual({ id: 'a', query: {} });
                 });
         });
+    });
+});
+
+describe('IApiConfiguration', () => {
+    it('is the configuration ApiConfiguration registers: what customize() sets is read there', () => {
+        const container = containerOf((config) => {
+            config.fallback = 250;
+        });
+
+        expect(container.get(IApiConfiguration).getConfig().fallback).toBe(250);
     });
 });
 
