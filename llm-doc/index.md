@@ -12,7 +12,7 @@ registered once, never code in the pages.
 |---|---|
 | Package | `@blackcube/aurelia-api` |
 | Entry | the package root only; ES module only (`dist/index.es.js`); 19 runtime exports (`src/index.ts:19-38`, `:87`) |
-| Configuration | `ApiConfiguration.customize((config) => …)` registered on the container (`src/index.ts:64-87`); singleton `IBleetConfiguration` (`src/configure.ts:46-49`) |
+| Configuration | `ApiConfiguration.customize((config) => …)` registered on the container (`src/index.ts:64-87`); singleton `IApiConfiguration` (`src/configure.ts:46-49`) |
 | Services | `IApiService`, `IHttpService`, `ISocketioService`, `ISocketioManagerService` — DI interfaces, singletons |
 | Codecs | `RequestCodec`, `CsrfCodec`, `AjaxifyCodec`, `ClearCacheCodec` (static `codec`); `AuthReconnectCodec` (class, built with its config) |
 | Errors | `ApiRefusal` (`src/errors/api-refusal.ts`) |

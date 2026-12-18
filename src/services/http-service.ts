@@ -2,7 +2,7 @@ import {DI, ILogger, resolve} from 'aurelia';
 import {HttpClientConfiguration, IHttpClient} from '@aurelia/fetch-client';
 import {IHttpRequest, IHttpResponse, ITransport} from '../interfaces/api';
 import {Transport} from '../enums/api';
-import {IBleetConfiguration} from '../configure';
+import {IApiConfiguration} from '../configure';
 import {encodeForm} from '../helpers/form';
 
 export interface IHttpService extends HttpService {}
@@ -20,7 +20,7 @@ export class HttpService implements ITransport {
     public constructor(
         private readonly logger: ILogger = resolve(ILogger).scopeTo('HttpService'),
         private readonly httpClient: IHttpClient = resolve(IHttpClient),
-        private readonly config: IBleetConfiguration = resolve(IBleetConfiguration),
+        private readonly config: IApiConfiguration = resolve(IApiConfiguration),
     ) {
         this.logger.trace('constructor');
         this.httpClient.configure((config: HttpClientConfiguration) => {

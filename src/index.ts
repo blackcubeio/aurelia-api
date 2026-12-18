@@ -1,5 +1,5 @@
 import { IContainer } from 'aurelia';
-import { type AuthConfig, type ConfigInterface, type CsrfConfig, DEFAULT_SOCKETIO_REQUEST_TIMEOUT, IBleetConfiguration } from './configure';
+import { type AuthConfig, type ConfigInterface, type CsrfConfig, DEFAULT_SOCKETIO_REQUEST_TIMEOUT, IApiConfiguration } from './configure';
 import { type SocketioOptions, Transport, type TransportConfig } from './enums/api';
 import type { CodecEntry, CodecWithConfig, ICodec, IHttpRequest, IHttpResponse, IPagination, IPathParams, IProblem, IProblemError, IQueryParams, IQueryValue, ITransport } from './interfaces/api';
 import { HttpStatus, ResponseHeader } from './enums/http';
@@ -30,7 +30,7 @@ export {
     ClearCacheCodec,
     AuthReconnectCodec,
     DEFAULT_SOCKETIO_REQUEST_TIMEOUT,
-    IBleetConfiguration,
+    IApiConfiguration,
     IHttpService,
     IApiService,
     ISocketioService,
@@ -64,7 +64,7 @@ export type {
 function createApiConfiguration(optionsCallback?: (options: ConfigInterface) => void) {
     return {
         register(container: IContainer) {
-            const configClass = container.get(IBleetConfiguration);
+            const configClass = container.get(IApiConfiguration);
             configClass.setContainer(container);
 
             if (optionsCallback) {
