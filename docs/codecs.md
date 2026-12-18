@@ -75,7 +75,7 @@ const languageCodec: ICodec = {
 
 config.codecs = [languageCodec];                                  // every request
 api.url('/items').withInputCodec(languageCodec).get();            // one request
-resolve(IBleetConfiguration).registerGlobalCodec(languageCodec);  // every request, registered at run time
+resolve(IApiConfiguration).registerGlobalCodec(languageCodec);  // every request, registered at run time
 ```
 
 A codec that needs services is a class, given to `config.codecs` with its configuration: the container builds it once,

@@ -42,9 +42,9 @@ export interface ConfigInterface {
 /** Delay (ms) a request waits for the socket answer when the configuration gives none. */
 export const DEFAULT_SOCKETIO_REQUEST_TIMEOUT = 5000;
 
-export interface IBleetConfiguration extends Configure {}
-export const IBleetConfiguration = DI.createInterface<IBleetConfiguration>(
-    'IBleetConfiguration',
+export interface IApiConfiguration extends Configure {}
+export const IApiConfiguration = DI.createInterface<IApiConfiguration>(
+    'IApiConfiguration',
     x => x.singleton(Configure)
 );
 

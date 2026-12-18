@@ -27,7 +27,7 @@ Aurelia.register(
 );
 ```
 
-`@blackcube/aurelia-kit` users register `BleetConfiguration` instead: it calls `ApiConfiguration` itself and takes
+`@blackcube/aurelia-kit` users register `BlakConfiguration` instead: it calls `ApiConfiguration` itself and takes
 the same `customize()` callback.
 
 ## Options
@@ -77,9 +77,9 @@ that, the next transport answers. See [transports.md](transports.md).
 
 ```typescript
 import { resolve } from 'aurelia';
-import { IBleetConfiguration } from '@blackcube/aurelia-api';
+import { IApiConfiguration } from '@blackcube/aurelia-api';
 
-const config = resolve(IBleetConfiguration);
+const config = resolve(IApiConfiguration);
 
 config.registerGlobalCodec(codec);                 // a codec on every request, after those of config.codecs
 config.registerTransportInterface(type, iface);    // replaces the implementation of a transport

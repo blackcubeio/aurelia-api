@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `IBleetConfiguration` is renamed `IApiConfiguration`, after `ApiConfiguration`: the configuration at run time
+  (`registerGlobalCodec()`, `registerTransportInterface()`).
+- The documentation names `BlakConfiguration`, the configuration of `@blackcube/aurelia-kit`.
+
 ## [1.0.0] - 2026-12-17
 
 Initial release, published as `@blackcube/aurelia-api`.

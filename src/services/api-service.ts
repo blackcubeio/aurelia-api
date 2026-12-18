@@ -12,7 +12,7 @@ import {
     IQueryParams,
     ITransport
 } from '../interfaces/api';
-import {IBleetConfiguration} from '../configure';
+import {IApiConfiguration} from '../configure';
 import {CsrfCodec} from '../codecs/csrf-codec';
 import {Transport} from '../enums/api';
 import {HttpStatus, ResponseHeader} from '../enums/http';
@@ -47,7 +47,7 @@ export class ApiService {
 
     public constructor(
         private readonly logger: ILogger = resolve(ILogger).scopeTo('ApiService'),
-        private readonly config: IBleetConfiguration = resolve(IBleetConfiguration),
+        private readonly config: IApiConfiguration = resolve(IApiConfiguration),
         private readonly p: IPlatform = resolve(IPlatform),
     ) {
         this.logger.trace('constructor');
