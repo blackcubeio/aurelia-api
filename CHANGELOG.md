@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-21
+
+- A refusal read as JSON (`toJson()`, or an error answered in `application/json`) with an empty body, or with a body
+  that is not JSON, rejects with its `ApiRefusal` instead of the `SyntaxError` of the parser: a 401 without body is a
+  refusal like the others.
+
 ## [1.0.1] - 2026-12-18
 
 - `IBleetConfiguration` is renamed `IApiConfiguration`, after `ApiConfiguration`: the configuration at run time

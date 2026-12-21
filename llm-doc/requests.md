@@ -49,7 +49,7 @@ field; neither → rejected before sending.
 
 ## Answer and refusal
 
-- HTTP: `statusCode`, headers (lowercased by Fetch), body parsed per format; a non-ok answer with `application/json` or `+json` is parsed as JSON whatever the format (`src/services/http-service.ts:144-166`).
+- HTTP: `statusCode`, headers (lowercased by Fetch), body parsed per format; a non-ok answer with `application/json` or `+json` is parsed as JSON whatever the format; a non-ok answer read as JSON with an empty body gives `null`, with a body that is not JSON its text, and still rejects with its `ApiRefusal` (`src/services/http-service.ts:146-175`, `:199-212`).
 - Socket.IO: the ack `{ statusCode, headers, body }` as is; the format is not applied.
 - Status ≥ 400 → `ApiRefusal.convertResponse(response)`: `statusCode`, `retryAfter` (`Retry-After`, else 0), `errors` when the body has `errors` (`src/errors/api-refusal.ts:23-27`).
 - `names(pointer)` / `says(detail)`: true only for a 422 with a matching error (`:69-82`).
