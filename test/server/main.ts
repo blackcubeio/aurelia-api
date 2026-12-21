@@ -164,9 +164,13 @@ class ItemsController {
         return { id, query };
     }
 
-    /** A creation: refused by a problem (RFC 9457) naming `#/email` when the email is `taken`. */
+    /** A creation: refused by a problem (RFC 9457) naming `#/email` when the email is `taken`, by a 401 without body when it is `silent`. */
     @Post()
-    create(@Body() creation: Record<string, unknown>): unknown {
+    create(@Body() creation: Record<string, unknown>, @Res({ passthrough: true }) response: { status(code: number): void }): unknown {
+        if (creation.email === 'silent') {
+            response.status(401);
+            return undefined;
+        }
         if (creation.email === 'taken') {
             throw new UnprocessableEntityException({
                 type: 'about:blank',

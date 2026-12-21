@@ -30,7 +30,7 @@ The literal `__bearerToken` is shared by convention (`BEARER_FIELD` in `src/code
 
 | Header | Use | Ref |
 |---|---|---|
-| `Content-Type` | `auto` format; error JSON (`application/json`, `+json`) parsed as JSON | `src/services/http-service.ts:144-188` |
+| `Content-Type` | `auto` format; error JSON (`application/json`, `+json`) parsed as JSON, an empty or non-JSON error body kept as `null` or text | `src/services/http-service.ts:146-212` |
 | `X-Pagination-*` | `response.pagination` | `src/services/api-service.ts:278-293` |
 | `Vary` | cache variants; `*` not cached | `:445-463` |
 | `Retry-After` | `ApiRefusal.retryAfter` | `src/errors/api-refusal.ts:26` |

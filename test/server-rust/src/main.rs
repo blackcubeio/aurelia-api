@@ -155,10 +155,13 @@ async fn get_item(Path(id): Path<String>, Query(query): Query<Map<String, Value>
     Json(json!({ "id": id, "query": query }))
 }
 
-/// A creation: refused by a problem (RFC 9457) naming `#/email` when the email is `taken`.
+/// A creation: refused by a problem (RFC 9457) naming `#/email` when the email is `taken`, by a 401 without body when
+/// it is `silent`.
 async fn create_item(Json(creation): Json<Map<String, Value>>) -> Response {
     let taken = creation.get("email") == Some(&json!("taken"));
+    let silent = creation.get("email") == Some(&json!("silent"));
     match taken {
+        _ if silent => StatusCode::UNAUTHORIZED.into_response(),
         true => (
             StatusCode::UNPROCESSABLE_ENTITY,
             Json(json!({

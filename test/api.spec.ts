@@ -225,6 +225,28 @@ describe.each(SERVERS)('against the $name server', (target) => {
         });
     });
 
+    describe('a refusal without body, over HTTP', () => {
+        beforeEach(() => {
+            return login(3600);
+        });
+
+        it('rejects with its ApiRefusal, even when JSON is expected', () => {
+            return overHttp()
+                .then((api) => {
+                    return api.url('/items').fromJson({ email: 'silent' }).toJson().post();
+                })
+                .then(
+                    () => {
+                        expect.fail('a 401 resolved');
+                    },
+                    (error: unknown) => {
+                        expect(error).toBeInstanceOf(ApiRefusal);
+                        expect((error as ApiRefusal).statusCode).toBe(401);
+                    },
+                );
+        });
+    });
+
     describe('the codecs on an HTTP request', () => {
         beforeEach(() => {
             const meta = document.createElement('meta');

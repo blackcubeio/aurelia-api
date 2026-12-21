@@ -83,8 +83,10 @@ The bytes of a file, up or down, go over HTTP: bind the request with `withTransp
 
 ## Errors
 
-A status of 400 or more REJECTS the promise with an `ApiRefusal`. A failure of the transport (network, a socket that
-does not answer within its `requestTimeout`) or a request that cannot be built rejects with a plain `Error`.
+A status of 400 or more REJECTS the promise with an `ApiRefusal`, whatever its body: a refusal without body (a 401
+often has none) or with a body that is not JSON (the HTML page of a proxy) rejects with its `ApiRefusal` too, even
+after `toJson()`. A failure of the transport (network, a socket that does not answer within its `requestTimeout`) or a
+request that cannot be built rejects with a plain `Error`.
 
 ```typescript
 class ApiRefusal extends Error {
