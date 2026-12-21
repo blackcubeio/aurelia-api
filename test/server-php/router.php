@@ -252,7 +252,13 @@ function serveGuarded(string $method, string $path, array $identity, array &$sta
             break;
         case 'POST /api/items':
             $creation = requestBody();
-            if (($creation['email'] ?? null) === 'taken') {
+            if (($creation['email'] ?? null) === 'silent') {
+                $served = [
+                    'status' => 401,
+                    'body' => null,
+                    'headers' => [],
+                ];
+            } elseif (($creation['email'] ?? null) === 'taken') {
                 $served = answer(422, [
                     'type' => 'about:blank',
                     'title' => 'Unprocessable Content',
@@ -375,7 +381,7 @@ header('Content-Type: application/json');
 foreach ($served['headers'] as $headerLine) {
     header($headerLine);
 }
-if ($served['status'] !== 204) {
+if ($served['status'] !== 204 && $served['body'] !== null) {
     echo json_encode($served['body'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 }
 

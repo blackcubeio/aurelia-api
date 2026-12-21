@@ -140,6 +140,8 @@ export class HttpService implements ITransport {
     /**
      * An error answered in JSON — application/json, or a +json type (RFC 6839 §3.1) such as the problem of RFC 9457,
      * application/problem+json — is read as JSON whatever the expected type (blob, text): its message is kept.
+     * An error read as JSON may have no body (a 401 often has none) or a body that is not JSON (the HTML page of a
+     * proxy): it is null, or its text, so that the refusal still rejects with its ApiRefusal.
      */
     private parseResponse<T>(response: Response, responseType: string): Promise<IHttpResponse<T>> {
         const headers: Record<string, string> = {};
@@ -157,7 +159,14 @@ export class HttpService implements ITransport {
             effectiveType = this.detectResponseType(response.headers.get('Content-Type'));
         }
 
-        return this.parseBody<T>(response, effectiveType)
+        let parsedBody: Promise<T>;
+        if (response.ok === false && effectiveType === 'json') {
+            parsedBody = this.parseErrorBody<T>(response);
+        } else {
+            parsedBody = this.parseBody<T>(response, effectiveType);
+        }
+
+        return parsedBody
             .then((body) => ({
                 statusCode: response.status,
                 headers,
@@ -185,6 +194,21 @@ export class HttpService implements ITransport {
         }
 
         return 'text';
+    }
+
+    private parseErrorBody<T>(response: Response): Promise<T> {
+        return response.text()
+            .then((text) => {
+                let body: unknown = null;
+                if (text !== '') {
+                    try {
+                        body = JSON.parse(text);
+                    } catch {
+                        body = text;
+                    }
+                }
+                return body as T;
+            });
     }
 
     private parseBody<T>(response: Response, responseType: string): Promise<T> {
