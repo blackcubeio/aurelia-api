@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-22
+
+- The major version follows the Blackcube 2.0.0 packages. The API does not change.
+
 ## [1.0.2] - 2026-12-21
 
 - A refusal read as JSON (`toJson()`, or an error answered in `application/json`) with an empty body, or with a body
