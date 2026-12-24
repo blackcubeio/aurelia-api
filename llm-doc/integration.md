@@ -54,7 +54,7 @@ Aurelia.register(ApiConfiguration.customize((config) => {
 - `test/global-setup.ts` starts three servers, each in its own process, provides their origins (`inject('servers')`),
   stops them after the tests:
   - `test/server/main.ts`, compiled by `tsc` (decorator metadata) to `.tmp/test-server`: NestJS 12 +
-    `@blackcube/nestjs-socketio-rest` `^1.0.0` (npm);
+    `@blackcube/nestjs-socketio-rest` `^1.0` (npm);
   - `test/server-rust/src/main.rs`, built by `cargo` to `.tmp/rust-target`: axum 0.8 + `axum-socketio-rest` `1`
     (crates.io);
   - `test/server-php/router.php`, under `php -S`: plain PHP, HTTP only, the query and the form bodies read by `$_GET` and
