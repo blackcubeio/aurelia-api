@@ -65,6 +65,18 @@ api.url('/items').withPagination({ currentPage: 2, limit: 20 }).withCache({ ttl:
 A status of 400 or more rejects with an `ApiRefusal`; a transport failure or a request that cannot be built rejects
 with an `Error`. See [docs/requests.md](docs/requests.md).
 
+The same call on each transport:
+
+| | HTTP | Socket.IO |
+|---|---|---|
+| `api.url('/items/:id', { id: 12 }).get()` | `GET <baseUrl>/items/12` | `emit('get:/items/:id', { id: 12 }, ack)` |
+| `api.url('/items').queryString({ status: 'open' }).get()` | `GET <baseUrl>/items?status=open` | `emit('get:/items', { status: 'open' }, ack)` |
+| The answer | the HTTP response | the ack, `{ statusCode, headers, body }`, read as an HTTP response |
+
+On the socket the channel is the path template, never the path of one resource: the server holds one channel per
+route, whatever the number of ids. The application chooses the transports and their order
+([docs/transports.md](docs/transports.md)); the code of the call does not change.
+
 ## Codecs
 
 | Codec | Does |
