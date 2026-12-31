@@ -19,7 +19,7 @@ registered once, never code in the pages.
 | Enums | `Transport`, `HttpStatus` (204, 400, 401, 422), `ResponseHeader` (`Retry-After`, `Vary`), `PaginationHeader`, `PaginationParam`, `PaginationDefault`; `DEFAULT_SOCKETIO_REQUEST_TIMEOUT = 5000` |
 | Types | `ConfigInterface`, `CsrfConfig`, `AuthConfig`, `TransportConfig`, `SocketioOptions`, `ITransport`, `ICodec`, `CodecEntry`, `CodecWithConfig`, `IAuthReconnectConfig`, `IHttpRequest`, `IHttpResponse`, `IPathParams`, `IQueryParams`, `IQueryValue`, `IPagination`, `IPaginationConfig`, `IPaginationParams`, `IProblem`, `IProblemError` (`src/index.ts:41-62`) |
 | Not exported | `ApiService`, `ApiRequestBuilder`, `Configure` (classes behind the interfaces), `ICacheConfig`, `IBuiltRequest`, `ICacheEntry`, `ICacheVary`, `extractHeader` |
-| Requires | peers `aurelia`, `@aurelia/kernel`, `@aurelia/fetch-client` `^2.0.0-rc.2`, `socket.io-client` `^4.8.1` (`package.json:39-44`) |
+| Requires | peers `aurelia`, `@aurelia/kernel`, `@aurelia/fetch-client` `^2.0.0-rc.2`, `socket.io-client` `^4.8.1` (`package.json:50-55`) |
 | Servers | `@blackcube/nestjs-socketio-rest` (npm), `axum-socketio-rest` (crates.io): same protocol |
 | License | BSD-3-Clause |
 
